@@ -214,8 +214,11 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             break;
         }
         s_conn = event->connect.conn_handle;
-        // Ask for encryption right away so a bonded host resumes without user action.
-        ble_gap_security_initiate(s_conn);
+        // Ask for encryption right away so a bonded host resumes without user action. A Mac has
+        // usually encrypted before CONNECT arrives; asking again then only times out after 30 s.
+        if (ble_gap_conn_find(s_conn, &desc) == 0 && !desc.sec_state.encrypted) {
+            ble_gap_security_initiate(s_conn);
+        }
         break;
     case BLE_GAP_EVENT_DISCONNECT:
         ESP_LOGI(TAG, "disconnect reason=%d", event->disconnect.reason);
