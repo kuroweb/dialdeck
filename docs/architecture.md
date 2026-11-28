@@ -46,7 +46,7 @@ ESP-IDF v6.1。アプリは `firmware/main`。画面は `screen_def_t`（`screen
 | `ble_hid.c` | BLE HID と、今話すホストの切り替え |
 | `host_slots.c` | ペアリングしたホスト。最大 3 |
 | `deck_config.c`, `deck_screen.c` | ボタン 9 個。中央と、上から時計回り。ノブは音量 |
-| `settings.c`, `settings_screen.c` | 1 本の一覧。使用量を出す agent、Bluetooth、画面、タッチパッドとスクロールを設定し、Battery で残量・電圧・給電状態を確認する。ノブでフォーカスを動かし、タップで切り替えや編集をする |
+| `settings.c`, `settings_screen.c` | 左に分類、右に項目。使用量を出す agent、Bluetooth、画面、タッチパッドとスクロールを設定し、Battery で残量・電圧・給電状態を確認する。ノブで分類を送り、値の行をタップで選ぶとノブで値を変える |
 | `config_service.c` | GATT |
 | `agents_screen.c` | Agents 画面（起動時）。ノブ、縦スワイプ、タップでページを送り、右端の縦の点で位置を示す。1 ページ目は agent の状態別の件数、2 ページ目以降は agent ごとの使用量 |
 | `summary.c` | Mac から受け取った、ホストごとの agent の状態別の件数 |
