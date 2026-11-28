@@ -1,6 +1,6 @@
 // The whole screen is a touchpad; the knob scrolls the host (handled in main.c, since it sends
 // with the touchpad's buttons). The side edges are left to the shell, for the swipe to the next
-// screen either way; arrows mark them. With no host connected a touch shows a notice instead.
+// screen either way. With no host connected a touch shows a notice instead.
 #include "ble_hid.h"
 #include "screen.h"
 #include "theme.h"
@@ -20,14 +20,6 @@ static void on_press(lv_event_t *e)
     }
 }
 
-static void edge_arrow(lv_obj_t *scr, const char *symbol, lv_align_t align, int x)
-{
-    lv_obj_t *arrow = lv_label_create(scr);
-    lv_label_set_text(arrow, symbol);
-    lv_obj_set_style_text_color(arrow, theme_button(), 0);
-    lv_obj_align(arrow, align, x, 0);
-}
-
 static void create(lv_obj_t *scr)
 {
     touchpad_attach(scr);
@@ -41,9 +33,6 @@ static void create(lv_obj_t *scr)
     lv_obj_set_style_border_color(ring, theme_button_dim(), 0);
     lv_obj_set_clickable(ring, false);
     lv_obj_center(ring);
-
-    edge_arrow(scr, LV_SYMBOL_LEFT, LV_ALIGN_LEFT_MID, 10);
-    edge_arrow(scr, LV_SYMBOL_RIGHT, LV_ALIGN_RIGHT_MID, -10);
 
     lv_obj_t *label = lv_label_create(scr);
     lv_label_set_text(label, "Touchpad");
