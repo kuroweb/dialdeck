@@ -6,6 +6,10 @@
 
 #include "lvgl.h"
 
+// Set a label's text only when it differs. LVGL redraws a label on every set, and the screens
+// refresh some labels every 200 ms.
+void widget_label_set_text(lv_obj_t *label, const char *text);
+
 // Screen title at the top of a list screen.
 lv_obj_t *widget_title(lv_obj_t *scr, const char *text);
 

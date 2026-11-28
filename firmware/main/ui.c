@@ -13,6 +13,7 @@
 #include <stdlib.h>
 
 #include "board.h"
+#include "display.h"
 #include "screen.h"
 #include "status_bar.h"
 #include "theme.h"
@@ -133,6 +134,10 @@ static void pager_create(lv_obj_t *scr, ui_screen_t index)
 
 static void tick(lv_timer_t *t)
 {
+    // Nothing to show while the panel sleeps; a redraw would only keep the CPU awake.
+    if (display_is_sleeping()) {
+        return;
+    }
     status_bar_refresh();
     if (s_defs[s_active]->tick) {
         s_defs[s_active]->tick();

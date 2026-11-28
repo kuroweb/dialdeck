@@ -107,14 +107,6 @@ static int32_t *item_value(const item_t *item)
     return (int32_t *)((char *)settings() + item->offset);
 }
 
-// LVGL redraws a label on every set, so the 200 ms refresh only touches text that changed.
-static void set_text(lv_obj_t *label, const char *text)
-{
-    if (strcmp(lv_label_get_text(label), text) != 0) {
-        lv_label_set_text(label, text);
-    }
-}
-
 static void render_value(const row_t *row)
 {
     const item_t *item = row->item;
@@ -143,7 +135,7 @@ static void render_value(const row_t *row)
         }
         break;
     }
-    set_text(row->value, text);
+    widget_label_set_text(row->value, text);
     if (row->bar != NULL) {
         lv_bar_set_value(row->bar, v, LV_ANIM_OFF);
     }
@@ -184,7 +176,7 @@ static void refresh_hosts(void)
         } else if (ble_hid_host_paired(row->index)) {
             text = "Paired";
         }
-        set_text(row->value, text);
+        widget_label_set_text(row->value, text);
         lv_obj_set_hidden(row->dot, row->index != active);
     }
 }
@@ -208,7 +200,7 @@ static void refresh_battery(void)
     strlcpy(text[BATTERY_POWER], mv < 0 ? "--" : external ? "External" : "Battery", sizeof(text[0]));
     for (int i = 0; i < s_row_count; i++) {
         if (s_rows[i].kind == ROW_BATTERY) {
-            set_text(s_rows[i].value, text[s_rows[i].index]);
+            widget_label_set_text(s_rows[i].value, text[s_rows[i].index]);
         }
     }
 }

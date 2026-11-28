@@ -1,6 +1,7 @@
 #include "status_bar.h"
 
 #include <stdio.h>
+#include <string.h>
 
 #include "battery.h"
 #include "ble_hid.h"
@@ -8,6 +9,7 @@
 #include "summary.h"
 #include "theme.h"
 #include "ui.h"
+#include "widgets.h"
 
 typedef struct {
     lv_obj_t *ble;
@@ -83,11 +85,28 @@ void status_bar_refresh(void)
         agents_color = known ? theme_text_muted() : theme_button_dim();
     }
 
+    // Refreshed every 200 ms: leave the bars alone unless something changed, so an idle screen
+    // is not redrawn.
+    static char last[3][16];
+    static lv_color_t last_ble_color;
+    static lv_color_t last_agents_color;
+    static bool drawn;
+    if (drawn && strcmp(last[0], ble) == 0 && strcmp(last[1], battery) == 0 && strcmp(last[2], agents) == 0 &&
+        lv_color_eq(last_ble_color, ble_color) && lv_color_eq(last_agents_color, agents_color)) {
+        return;
+    }
+    drawn = true;
+    strlcpy(last[0], ble, sizeof(last[0]));
+    strlcpy(last[1], battery, sizeof(last[1]));
+    strlcpy(last[2], agents, sizeof(last[2]));
+    last_ble_color = ble_color;
+    last_agents_color = agents_color;
+
     for (int i = 0; i < s_count; i++) {
-        lv_label_set_text(s_bars[i].ble, ble);
+        widget_label_set_text(s_bars[i].ble, ble);
         lv_obj_set_style_text_color(s_bars[i].ble, ble_color, 0);
-        lv_label_set_text(s_bars[i].battery, battery);
-        lv_label_set_text(s_bars[i].agents, agents);
+        widget_label_set_text(s_bars[i].battery, battery);
+        widget_label_set_text(s_bars[i].agents, agents);
         lv_obj_set_style_text_color(s_bars[i].agents, agents_color, 0);
     }
 }

@@ -1,5 +1,7 @@
 #include "widgets.h"
 
+#include <string.h>
+
 #include "theme.h"
 
 #define BUTTON_WIDTH   92
@@ -197,5 +199,12 @@ void widget_dots_set(lv_obj_t *dots, int count, int active)
         lv_obj_t *dot = lv_obj_get_child(dots, i);
         lv_obj_set_hidden(dot, i >= count);
         lv_obj_set_style_bg_color(dot, i == active ? theme_text() : theme_button(), 0);
+    }
+}
+
+void widget_label_set_text(lv_obj_t *label, const char *text)
+{
+    if (strcmp(lv_label_get_text(label), text) != 0) {
+        lv_label_set_text(label, text);
     }
 }
