@@ -39,4 +39,5 @@ static void create(lv_obj_t *scr)
 
 const screen_def_t touchpad_screen = {
     .create = create,
+    .owns_drag = true,
 };

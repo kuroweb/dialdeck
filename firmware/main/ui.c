@@ -100,9 +100,11 @@ static void on_nav(lv_event_t *e)
         switch_screen(dx < 0 ? 1 : -1);
         return;
     }
-    // Screens without page() scroll their content with the drag, so the pointer is left alone.
-    if (ady >= SWIPE_MIN && s_defs[s_active]->page) {
-        consume_swipe();
+    if (ady < SWIPE_MIN || s_defs[s_active]->owns_drag) {
+        return;
+    }
+    consume_swipe();
+    if (s_defs[s_active]->page) {
         s_defs[s_active]->page(dy < 0 ? 1 : -1);
     }
 }

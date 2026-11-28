@@ -517,4 +517,5 @@ const screen_def_t settings_screen = {
     .knob = knob,
     .tick = tick,
     .leave = leave,
+    .owns_drag = true,
 };
