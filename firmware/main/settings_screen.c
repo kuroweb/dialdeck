@@ -47,7 +47,6 @@ static const item_t s_touchpad_items[] = {
 
 #define ARRAY_LEN(a)  (sizeof(a) / sizeof((a)[0]))
 
-static const int s_sleep_timeout_values[] = { 0, 15, 30, 60, 120, 300, 600, 900, 1800 };
 static const char *const s_usage_names[USAGE_SOURCE_COUNT] = { "Claude", "Codex", "Cursor" };
 
 typedef enum {
@@ -90,17 +89,6 @@ static int s_focus;
 static bool s_editing;
 static bool s_scrolling_to_focus;   // our own scroll; its SCROLL_END must not move the focus
 static lv_obj_t *s_list;
-
-static int sleep_timeout_index(void)
-{
-    const int timeout = settings_sleep_timeout();
-    for (int i = 0; i < (int)ARRAY_LEN(s_sleep_timeout_values); i++) {
-        if (s_sleep_timeout_values[i] == timeout) {
-            return i;
-        }
-    }
-    return 2;
-}
 
 static int32_t *item_value(const item_t *item)
 {
@@ -308,12 +296,9 @@ static void change_value(const row_t *row, int detents)
 {
     const item_t *item = row->item;
     if (item->format == FMT_SLEEP_TIMEOUT) {
-        const int count = ARRAY_LEN(s_sleep_timeout_values);
-        int index = sleep_timeout_index() + detents;
-        index = index < 0 ? 0 : (index >= count ? count - 1 : index);
-        const int seconds = s_sleep_timeout_values[index];
-        if (seconds != settings_sleep_timeout()) {
-            settings_set_sleep_timeout(seconds);
+        const int before = settings_sleep_timeout();
+        const int seconds = settings_step_sleep_timeout(detents);
+        if (seconds != before) {
             display_set_sleep_timeout(seconds);
             render_value(row);
         }

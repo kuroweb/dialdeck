@@ -23,6 +23,21 @@ static void nvs_init(void)
         ret = nvs_flash_init();
     }
     ESP_ERROR_CHECK(ret);
+
+    // Keys that earlier firmware wrote and nothing reads any more: the agent host choice
+    // (protocol 6) and the display timeout before it became the sleep timeout.
+    static const char *const obsolete[] = { "agent_host", "display_timeout" };
+    nvs_handle_t nvs;
+    if (nvs_open("dialdeck", NVS_READWRITE, &nvs) == ESP_OK) {
+        bool erased = false;
+        for (size_t i = 0; i < sizeof(obsolete) / sizeof(obsolete[0]); i++) {
+            erased |= nvs_erase_key(nvs, obsolete[i]) == ESP_OK;
+        }
+        if (erased) {
+            nvs_commit(nvs);
+        }
+        nvs_close(nvs);
+    }
 }
 
 // Forward touchpad and knob input. On the touchpad screen the knob scrolls the host; on other

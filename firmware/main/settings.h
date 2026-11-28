@@ -32,9 +32,11 @@ void settings_changed(void);
 // out of range. On success the values are saved and the change callback runs.
 bool settings_replace(const settings_t *value);
 
-// Inactivity timeout in seconds; zero disables display and system sleep.
+// Inactivity timeout in seconds; zero disables display and system sleep. It is one of a fixed list
+// (Never, 15 s ... 30 min); stepping moves along that list, stops at its ends, and returns the new
+// value.
 int settings_sleep_timeout(void);
-void settings_set_sleep_timeout(int seconds);
+int settings_step_sleep_timeout(int steps);
 
 // Called after settings_replace(), from the task that called it.
 void settings_on_change(void (*callback)(void));

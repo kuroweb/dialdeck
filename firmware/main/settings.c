@@ -9,7 +9,6 @@ static const char *TAG = "settings";
 #define NVS_NAMESPACE   "dialdeck"
 #define NVS_KEY         "settings"
 #define NVS_SLEEP_TIMEOUT_KEY "sleep_timeout"
-#define NVS_LEGACY_DISPLAY_TIMEOUT_KEY "display_timeout"
 #define SAVE_DELAY_US   (1000 * 1000)
 #define SLEEP_TIMEOUT_DEFAULT 30
 
@@ -22,6 +21,9 @@ static settings_t s_settings = {
     .brightness = 100,
 };
 static int32_t s_sleep_timeout = SLEEP_TIMEOUT_DEFAULT;
+
+static const int s_sleep_timeouts[] = { 0, 15, 30, 60, 120, 300, 600, 900, 1800 };
+#define SLEEP_TIMEOUT_COUNT  (sizeof(s_sleep_timeouts) / sizeof(s_sleep_timeouts[0]))
 
 static const struct {
     size_t offset;
@@ -41,6 +43,27 @@ _Static_assert(RANGE_COUNT * sizeof(int32_t) == sizeof(settings_t), "every field
 static esp_timer_handle_t s_save_timer;
 static void (*s_on_change)(void);
 
+static bool in_range(const settings_t *value)
+{
+    for (int i = 0; i < RANGE_COUNT; i++) {
+        const int32_t v = *(const int32_t *)((const char *)value + s_ranges[i].offset);
+        if (v < s_ranges[i].min || v > s_ranges[i].max) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static int sleep_timeout_index(int seconds)
+{
+    for (int i = 0; i < SLEEP_TIMEOUT_COUNT; i++) {
+        if (s_sleep_timeouts[i] == seconds) {
+            return i;
+        }
+    }
+    return -1;
+}
+
 static void save(void *arg)
 {
     nvs_handle_t nvs;
@@ -53,10 +76,6 @@ static void save(void *arg)
         err = nvs_set_i32(nvs, NVS_SLEEP_TIMEOUT_KEY, s_sleep_timeout);
     }
     if (err == ESP_OK) {
-        const esp_err_t erase_err = nvs_erase_key(nvs, NVS_LEGACY_DISPLAY_TIMEOUT_KEY);
-        if (erase_err != ESP_OK && erase_err != ESP_ERR_NVS_NOT_FOUND) {
-            ESP_LOGW(TAG, "could not remove old timeout key: %s", esp_err_to_name(erase_err));
-        }
         err = nvs_commit(nvs);
     }
     nvs_close(nvs);
@@ -69,12 +88,14 @@ void settings_load(void)
     if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &nvs) == ESP_OK) {
         settings_t stored;
         size_t len = sizeof(stored);
-        // A blob of another size comes from an older layout; keep the defaults then.
-        if (nvs_get_blob(nvs, NVS_KEY, &stored, &len) == ESP_OK && len == sizeof(stored)) {
+        // A blob of another size comes from an older layout, and one out of range from a damaged
+        // flash; keep the defaults then.
+        if (nvs_get_blob(nvs, NVS_KEY, &stored, &len) == ESP_OK && len == sizeof(stored) && in_range(&stored)) {
             s_settings = stored;
         }
-        if (nvs_get_i32(nvs, NVS_SLEEP_TIMEOUT_KEY, &s_sleep_timeout) == ESP_ERR_NVS_NOT_FOUND) {
-            nvs_get_i32(nvs, NVS_LEGACY_DISPLAY_TIMEOUT_KEY, &s_sleep_timeout);
+        int32_t timeout;
+        if (nvs_get_i32(nvs, NVS_SLEEP_TIMEOUT_KEY, &timeout) == ESP_OK && sleep_timeout_index(timeout) >= 0) {
+            s_sleep_timeout = timeout;
         }
         nvs_close(nvs);
     }
@@ -96,10 +117,15 @@ int settings_sleep_timeout(void)
     return s_sleep_timeout;
 }
 
-void settings_set_sleep_timeout(int seconds)
+int settings_step_sleep_timeout(int steps)
 {
-    s_sleep_timeout = seconds;
-    settings_changed();
+    int index = sleep_timeout_index(s_sleep_timeout) + steps;
+    index = index < 0 ? 0 : (index >= (int)SLEEP_TIMEOUT_COUNT ? (int)SLEEP_TIMEOUT_COUNT - 1 : index);
+    if (s_sleep_timeouts[index] != s_sleep_timeout) {
+        s_sleep_timeout = s_sleep_timeouts[index];
+        settings_changed();
+    }
+    return s_sleep_timeout;
 }
 
 void settings_range(size_t offset, int *min, int *max)
@@ -122,11 +148,8 @@ void settings_changed(void)
 
 bool settings_replace(const settings_t *value)
 {
-    for (int i = 0; i < RANGE_COUNT; i++) {
-        const int32_t v = *(const int32_t *)((const char *)value + s_ranges[i].offset);
-        if (v < s_ranges[i].min || v > s_ranges[i].max) {
-            return false;
-        }
+    if (!in_range(value)) {
+        return false;
     }
     s_settings = *value;
     settings_changed();
