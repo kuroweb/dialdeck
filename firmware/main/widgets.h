@@ -52,7 +52,8 @@ lv_obj_t *widget_notice(lv_obj_t *scr, int y);
 void widget_notice_show(lv_obj_t *notice, const char *text);
 
 // Page dots, `count` of them in a row (LV_FLEX_FLOW_ROW) or a column (LV_FLEX_FLOW_COLUMN). The
-// direction is the swipe that moves between the pages. Place the returned object yourself.
+// direction is the swipe that moves between the pages, and a loop mark ends them: the pages wrap.
+// Place the returned object yourself.
 lv_obj_t *widget_dots(lv_obj_t *parent, int count, lv_flex_flow_t flow);
 
 // Show the first `count` dots and light the one at `active`.

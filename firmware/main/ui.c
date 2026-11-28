@@ -6,8 +6,8 @@
 //   knob               the screen's own value (page, volume, scroll, focus)
 //   tap / long press   act / secondary action (on Agents a tap turns to the next page)
 //
-// The screens sit in one row and the ends do not wrap, so the dots read like a ruler. The one
-// exception is a tap on the last page of Agents, which goes back to the first: a tap only moves forward.
+// Everything that steps through a row wraps at its ends: the screens, the Agents pages and the
+// Settings groups. The dots end in a loop mark to say so.
 #include "ui.h"
 
 #include <stdlib.h>
@@ -40,9 +40,8 @@ static lv_point_t s_nav_start;
 
 bool ui_is_side_swipe_start(lv_point_t p)
 {
-    // An edge at the end of the row leads nowhere, so the touchpad keeps it for the pointer.
-    return (p.x < EDGE_BAND && s_active > 0) ||
-           (p.x >= BOARD_LCD_H_RES - EDGE_BAND && s_active < UI_SCREEN_COUNT - 1);
+    // The row wraps, so both side edges lead to a screen.
+    return p.x < EDGE_BAND || p.x >= BOARD_LCD_H_RES - EDGE_BAND;
 }
 
 ui_screen_t ui_active(void)
@@ -61,14 +60,12 @@ static void show(ui_screen_t screen, lv_screen_load_anim_t anim)
 
 static void switch_screen(int delta)
 {
-    const int target = (int)s_active + delta;
-    if (target < 0 || target >= UI_SCREEN_COUNT) {
-        return;
-    }
+    const int target = ((int)s_active + delta + UI_SCREEN_COUNT) % UI_SCREEN_COUNT;
     if (s_defs[s_active]->leave) {
         s_defs[s_active]->leave();
     }
-    // A swipe to the left brings the next screen in from the right, and the other way around.
+    // A swipe to the left brings the next screen in from the right, and the other way around, also
+    // across the wrap.
     show((ui_screen_t)target, delta > 0 ? LV_SCREEN_LOAD_ANIM_MOVE_LEFT : LV_SCREEN_LOAD_ANIM_MOVE_RIGHT);
 }
 

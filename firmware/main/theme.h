@@ -75,7 +75,7 @@ static inline lv_color_t theme_busy(void)
 #define THEME_STATUS_Y      14
 #define THEME_TITLE_Y       48    // titles of list screens
 #define THEME_HINT_Y        (-40) // from the bottom
-#define THEME_PAGER_Y       (-9)  // from the bottom
+#define THEME_PAGER_Y       (-3)  // from the bottom; the loop mark is taller than the dots
 
 // Lists (settings).
 #define THEME_ROW_WIDTH     240

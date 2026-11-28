@@ -1,5 +1,5 @@
-// The Agents screen: pages stacked top to bottom, turned by the knob, a vertical swipe or a tap,
-// with a column of page dots on the right. The first page sums up the Orca agents of every host the Mac
+// The Agents screen: pages stacked top to bottom in a loop, turned by the knob, a vertical swipe or
+// a tap, with a column of page dots on the right. The first page sums up the Orca agents of every host the Mac
 // app reads, by state; each following page shows one coding agent's plan usage. Both draw a gauge
 // open at the bottom, where the shell's screen dots sit.
 #include "agents_screen.h"
@@ -385,14 +385,10 @@ static void agents_create(lv_obj_t *scr)
     lv_obj_add_event_cb(scr, on_tap, LV_EVENT_SHORT_CLICKED, NULL);
 }
 
-// Stops at the first and the last page, like the dots.
+// Wraps from the last page to the first and back, like the other rows.
 static void agents_page(int delta)
 {
-    const int page = s_page + delta;
-    if (page < 0 || page >= s_page_count) {
-        return;
-    }
-    s_page = page;
+    s_page = (s_page + delta % s_page_count + s_page_count) % s_page_count;
     refresh_pages();
 }
 
@@ -401,8 +397,7 @@ static void agents_knob(int detents)
     agents_page(detents > 0 ? 1 : -1);
 }
 
-// A tap only moves forward, so on the last page it goes back to the first: the one place the pages
-// wrap.
+// A tap turns to the next page.
 static void on_tap(lv_event_t *e)
 {
     LV_UNUSED(e);
@@ -411,8 +406,7 @@ static void on_tap(lv_event_t *e)
     if (p.y < TAP_EDGE || p.y >= BOARD_LCD_V_RES - TAP_EDGE) {
         return;
     }
-    s_page = s_page + 1 < s_page_count ? s_page + 1 : 0;
-    refresh_pages();
+    agents_page(1);
 }
 
 // The values go stale without a write when the Mac app quits or the host disconnects.

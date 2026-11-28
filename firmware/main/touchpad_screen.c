@@ -1,14 +1,12 @@
 // The whole screen is a touchpad; the knob scrolls the host (handled in main.c, since it sends
-// with the touchpad's buttons). Only the left edge is left to the shell, for the swipe back to the
-// other screens; an arrow marks it. With no host connected a touch shows a notice instead.
+// with the touchpad's buttons). The side edges are left to the shell, for the swipe to the next
+// screen either way; arrows mark them. With no host connected a touch shows a notice instead.
 #include "ble_hid.h"
 #include "screen.h"
 #include "theme.h"
 #include "touchpad.h"
 #include "ui.h"
 #include "widgets.h"
-
-_Static_assert(UI_SCREEN_TOUCHPAD == UI_SCREEN_COUNT - 1, "the touchpad ends the row: only its left edge swipes");
 
 static lv_obj_t *s_notice;
 
@@ -45,6 +43,7 @@ static void create(lv_obj_t *scr)
     lv_obj_center(ring);
 
     edge_arrow(scr, LV_SYMBOL_LEFT, LV_ALIGN_LEFT_MID, 10);
+    edge_arrow(scr, LV_SYMBOL_RIGHT, LV_ALIGN_RIGHT_MID, -10);
 
     lv_obj_t *label = lv_label_create(scr);
     lv_label_set_text(label, "Touchpad");
