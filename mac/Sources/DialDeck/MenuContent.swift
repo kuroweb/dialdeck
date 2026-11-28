@@ -101,8 +101,8 @@ struct MenuBarLabel: View {
     private func openSetupGuideIfNeeded() async {
         guard !UserDefaults.standard.bool(forKey: SetupSteps.openedKey) else { return }
         // Give the link and Orca a moment: a set-up Mac connects within a few seconds.
-        try? await Task.sleep(for: .seconds(8))
-        guard !SetupSteps(link: link, orca: orca).allDone else { return }
+        // A cancelled wait (the label went away) must not fall through to opening the window.
+        guard (try? await Task.sleep(for: .seconds(8))) != nil, !SetupSteps(link: link, orca: orca).allDone else { return }
         UserDefaults.standard.set(true, forKey: SetupSteps.openedKey)
         NSApp.activate(ignoringOtherApps: true)
         openSettings()
