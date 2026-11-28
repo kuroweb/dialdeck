@@ -44,7 +44,14 @@ cd mac
 ./scripts/build-app.sh
 ```
 
-`mac/build/DialDeck.app` ができる。インストールする場合は `--install` を付ける。起動中のアプリを終了して `/Applications/DialDeck.app` を置き換える。
+`mac/build/DialDeck.app` ができる。GATT のバイト列と Orca の状態の対応はテストがある。
+
+```sh
+cd mac
+swift test
+```
+
+インストールする場合は `--install` を付ける。起動中のアプリを終了して `/Applications/DialDeck.app` を置き換える。
 
 ```sh
 cd mac
@@ -56,7 +63,7 @@ cd mac
 | 変更 | ビルド・確認 |
 | --- | --- |
 | ファームウェアだけ | `cd firmware && idf.py build`。実機の動作確認には `flash` する |
-| Mac アプリだけ | `cd mac && ./scripts/build-app.sh`。実機連携を確認する場合は `--install` する |
+| Mac アプリだけ | `cd mac && swift test && ./scripts/build-app.sh`。実機連携を確認する場合は `--install` する |
 | GATT のバイト列 | ファームウェアと Mac アプリの両方をビルドし、[config-protocol.md](config-protocol.md)も更新する |
 
 GATT の互換性がなくなる変更では、ファームウェアの `PROTOCOL_VERSION` と Mac 側の対応する protocol version を同時に上げ、文書に履歴を残す。

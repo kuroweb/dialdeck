@@ -9,6 +9,8 @@ let package = Package(
         .target(name: "DialDeckKit"),
         // Menu bar app. Bundle it with scripts/build-app.sh: CoreBluetooth needs an Info.plist.
         .executableTarget(name: "DialDeck", dependencies: ["DialDeckKit"]),
+        // Wire formats and Orca state mapping. Run with `swift test`.
+        .testTarget(name: "DialDeckKitTests", dependencies: ["DialDeckKit"]),
     ],
     swiftLanguageModes: [.v5]
 )
