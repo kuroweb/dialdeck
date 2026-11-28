@@ -44,6 +44,13 @@ lv_obj_t *widget_circle(lv_obj_t *parent, int diameter, lv_color_t color, lv_eve
 // Horizontal group of buttons, centered on the screen (shifted down by `y`).
 lv_obj_t *widget_button_row(lv_obj_t *scr, int y);
 
+// A short message over the middle of the screen, hidden until widget_notice_show(). It takes no
+// touches, so taps reach what is below.
+lv_obj_t *widget_notice(lv_obj_t *scr, int y);
+
+// Show `text` on the notice for a moment and a half; showing it again restarts the time.
+void widget_notice_show(lv_obj_t *notice, const char *text);
+
 // Page dots, `count` of them in a row (LV_FLEX_FLOW_ROW) or a column (LV_FLEX_FLOW_COLUMN). The
 // direction is the swipe that moves between the pages. Place the returned object yourself.
 lv_obj_t *widget_dots(lv_obj_t *parent, int count, lv_flex_flow_t flow);

@@ -6,6 +6,7 @@
 
 #define BUTTON_WIDTH   92
 #define BUTTON_HEIGHT  40
+#define NOTICE_MS      1500
 
 lv_obj_t *widget_title(lv_obj_t *scr, const char *text)
 {
@@ -207,4 +208,41 @@ void widget_label_set_text(lv_obj_t *label, const char *text)
     if (strcmp(lv_label_get_text(label), text) != 0) {
         lv_label_set_text(label, text);
     }
+}
+
+static void on_notice_timer(lv_timer_t *timer)
+{
+    lv_obj_set_hidden(lv_timer_get_user_data(timer), true);
+    lv_timer_pause(timer);
+}
+
+lv_obj_t *widget_notice(lv_obj_t *scr, int y)
+{
+    lv_obj_t *notice = lv_label_create(scr);
+    lv_obj_set_style_text_font(notice, THEME_FONT_BODY, 0);
+    lv_obj_set_style_text_color(notice, theme_text(), 0);
+    lv_obj_set_style_text_align(notice, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_bg_color(notice, theme_danger(), 0);
+    lv_obj_set_style_bg_opa(notice, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(notice, THEME_ROW_HEIGHT / 2, 0);
+    lv_obj_set_style_pad_hor(notice, 16, 0);
+    lv_obj_set_style_pad_ver(notice, 8, 0);
+    lv_obj_set_clickable(notice, false);
+    lv_obj_align(notice, LV_ALIGN_CENTER, 0, y);
+    lv_obj_set_hidden(notice, true);
+
+    lv_timer_t *timer = lv_timer_create(on_notice_timer, NOTICE_MS, notice);
+    lv_timer_pause(timer);
+    lv_obj_set_user_data(notice, timer);
+    return notice;
+}
+
+void widget_notice_show(lv_obj_t *notice, const char *text)
+{
+    widget_label_set_text(notice, text);
+    lv_obj_set_hidden(notice, false);
+    lv_obj_move_foreground(notice);
+    lv_timer_t *timer = lv_obj_get_user_data(notice);
+    lv_timer_reset(timer);
+    lv_timer_resume(timer);
 }
