@@ -1,21 +1,18 @@
 // The Agents screen: pages stacked top to bottom in a loop, turned by the knob, a vertical swipe or
-// a tap, with a column of page dots on the right. The first page sums up the Orca agents of every host the Mac
-// app reads, by state; each following page shows one coding agent's plan usage. Both draw a gauge
-// open at the bottom, where the shell's screen dots sit.
+// a tap. The first page sums up the Orca agents of every host the Mac app reads, by state; each
+// following page shows one coding agent's plan usage. Both draw a gauge open at the bottom.
 #include "agents_screen.h"
 
 #include <stdio.h>
 #include <string.h>
 
 #include "ble_hid.h"
-#include "board.h"
 #include "esp_lvgl_port.h"
 #include "font_ja.h"
 #include "ring.h"
 #include "screen.h"
 #include "theme.h"
 #include "usage.h"
-#include "widgets.h"
 
 #define PAGES          (1 + USAGE_PROVIDERS)
 #define GAUGE_SIZE     300
@@ -25,11 +22,9 @@
 #define SEGMENT_GAP    3     // degrees between the summary's segments
 #define HOST_ROWS      3
 #define FONT_NUMBER    (&lv_font_montserrat_40)
-#define PAGER_X        (-6)  // from the right edge, between the gauge and the rim
-#define TAP_EDGE       36    // the status bar and the screen dots: a tap there does nothing
+#define TAP_TOP        36    // the status bar: a tap there does nothing
 
 static lv_obj_t *s_pages[PAGES];
-static lv_obj_t *s_pager;
 static int s_page;
 static int s_page_count = 1;
 // What the last refresh showed, so the tick redraws only when it changes.
@@ -339,9 +334,6 @@ static void refresh_pages(void)
     for (int i = 0; i < PAGES; i++) {
         lv_obj_set_hidden(s_pages[i], i != s_page);
     }
-
-    lv_obj_set_hidden(s_pager, s_page_count < 2);
-    widget_dots_set(s_pager, s_page_count, s_page);
 }
 
 // Run on the NimBLE host task when the Mac app sends new values.
@@ -369,10 +361,6 @@ static void agents_create(lv_obj_t *scr)
         s_pages[1 + i] = page_create(scr);
         usage_page_create(s_pages[1 + i], &s_usage[i]);
     }
-
-    // A column of dots, one per page: the pages are stacked, so a vertical swipe turns them.
-    s_pager = widget_dots(scr, PAGES, LV_FLEX_FLOW_COLUMN);
-    lv_obj_align(s_pager, LV_ALIGN_RIGHT_MID, PAGER_X, RING_OFFSET_Y);
 
     // The Mac app may have sent values before the UI existed.
     refresh_summary();
@@ -403,7 +391,7 @@ static void on_tap(lv_event_t *e)
     LV_UNUSED(e);
     lv_point_t p;
     lv_indev_get_point(lv_indev_active(), &p);
-    if (p.y < TAP_EDGE || p.y >= BOARD_LCD_V_RES - TAP_EDGE) {
+    if (p.y < TAP_TOP) {
         return;
     }
     agents_page(1);

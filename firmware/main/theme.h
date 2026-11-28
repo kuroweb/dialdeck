@@ -69,13 +69,11 @@ static inline lv_color_t theme_busy(void)
 #define THEME_FONT_BODY   (&lv_font_montserrat_14)   // labels, values, the status bar
 // Text that comes from a host (host names) uses font_ja() from fonts/font_ja.h.
 
-// Layout of a screen, top to bottom: the status bar at the top edge, the dots of the screen row
-// at the bottom edge, below the lowest deck buttons.
+// Layout of a screen, top to bottom: the status bar at the top edge, then the content.
 
 #define THEME_STATUS_Y      14
 #define THEME_TITLE_Y       48    // titles of list screens
 #define THEME_HINT_Y        (-40) // from the bottom
-#define THEME_PAGER_Y       (-3)  // from the bottom; the loop mark is taller than the dots
 
 // Lists (settings).
 #define THEME_ROW_WIDTH     240

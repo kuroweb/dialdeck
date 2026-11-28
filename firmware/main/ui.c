@@ -1,13 +1,13 @@
 // UI shell: owns the screens and switches between them. Each screen's content lives in its own
 // module behind screen_def_t (screen.h). The rules are written up in docs/ui.md:
 //
-//   horizontal swipe   previous or next screen, as the dots at the bottom show
+//   horizontal swipe   previous or next screen
 //   vertical swipe     the screen's own pages or list
 //   knob               the screen's own value (page, volume, scroll, focus)
 //   tap / long press   act / secondary action (on Agents a tap turns to the next page)
 //
 // Everything that steps through a row wraps at its ends: the screens, the Agents pages and the
-// Settings groups. The dots end in a loop mark to say so.
+// Settings groups.
 #include "ui.h"
 
 #include <stdlib.h>
@@ -16,7 +16,6 @@
 #include "screen.h"
 #include "status_bar.h"
 #include "theme.h"
-#include "widgets.h"
 
 // On the touchpad only swipes that start within this distance of a side edge switch screens;
 // anywhere else the finger moves the pointer.
@@ -123,14 +122,6 @@ static lv_obj_t *screen_create(void)
     return scr;
 }
 
-// Where this screen sits in the row, at the bottom edge of every screen.
-static void pager_create(lv_obj_t *scr, ui_screen_t index)
-{
-    lv_obj_t *dots = widget_dots(scr, UI_SCREEN_COUNT, LV_FLEX_FLOW_ROW);
-    widget_dots_set(dots, UI_SCREEN_COUNT, index);
-    lv_obj_align(dots, LV_ALIGN_BOTTOM_MID, 0, THEME_PAGER_Y);
-}
-
 static void tick(lv_timer_t *t)
 {
     status_bar_refresh();
@@ -145,7 +136,6 @@ void ui_create(void)
         s_screens[i] = screen_create();
         s_defs[i]->create(s_screens[i]);
         status_bar_create(s_screens[i]);
-        pager_create(s_screens[i], (ui_screen_t)i);
     }
 
     s_tick = lv_timer_create(tick, TICK_MS, NULL);

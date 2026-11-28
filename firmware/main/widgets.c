@@ -172,43 +172,6 @@ lv_obj_t *widget_button_row(lv_obj_t *scr, int y)
     return row;
 }
 
-lv_obj_t *widget_dots(lv_obj_t *parent, int count, lv_flex_flow_t flow)
-{
-    lv_obj_t *dots = lv_obj_create(parent);
-    lv_obj_remove_style_all(dots);
-    lv_obj_set_size(dots, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(dots, flow);
-    lv_obj_set_style_pad_column(dots, 6, 0);
-    lv_obj_set_style_pad_row(dots, 6, 0);
-    // Not clickable, so a swipe that starts on the dots reaches the screen.
-    lv_obj_set_clickable(dots, false);
-    for (int i = 0; i < count; i++) {
-        lv_obj_t *dot = lv_obj_create(dots);
-        lv_obj_remove_style_all(dot);
-        lv_obj_set_size(dot, 6, 6);
-        lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
-        lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
-        lv_obj_set_clickable(dot, false);
-    }
-    // Every row of pages wraps at its ends; a loop mark after the last dot says so.
-    lv_obj_t *loop = lv_label_create(dots);
-    lv_label_set_text(loop, LV_SYMBOL_LOOP);
-    lv_obj_set_style_text_font(loop, &lv_font_montserrat_14, 0);
-    lv_obj_set_style_text_color(loop, theme_button(), 0);
-    lv_obj_set_style_flex_cross_place(dots, LV_FLEX_ALIGN_CENTER, 0);
-    return dots;
-}
-
-void widget_dots_set(lv_obj_t *dots, int count, int active)
-{
-    const int all = (int)lv_obj_get_child_count(dots) - 1;   // the last child is the loop mark
-    for (int i = 0; i < all; i++) {
-        lv_obj_t *dot = lv_obj_get_child(dots, i);
-        lv_obj_set_hidden(dot, i >= count);
-        lv_obj_set_style_bg_color(dot, i == active ? theme_text() : theme_button(), 0);
-    }
-}
-
 void widget_label_set_text(lv_obj_t *label, const char *text)
 {
     if (strcmp(lv_label_get_text(label), text) != 0) {
