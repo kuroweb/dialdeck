@@ -36,6 +36,9 @@ public final class OrcaBridge: ObservableObject {
     private var lastSentAt = Date.distantPast
     private var lastPoll = Date.distantPast
     private var linkObserver: AnyCancellable?
+    /// Held while the device is connected. App Nap would stretch the timers of a menu bar app with
+    /// no window open past the 150 seconds after which the device drops the values.
+    private var resendActivity: NSObjectProtocol?
     private var listingServers = false
     private var hostsByKey: [String: Host] = [localKey: Host(name: "This Mac")]
 
@@ -46,10 +49,22 @@ public final class OrcaBridge: ObservableObject {
         // The device forgets the summary when the link drops; send it as soon as it is back.
         linkObserver = link.$state.receive(on: DispatchQueue.main).sink { [weak self] state in
             MainActor.assumeIsolated {
-                guard let self, state == .ready else { return }
+                guard let self else { return }
+                self.holdResendActivity(state == .ready)
+                guard state == .ready else { return }
                 self.lastSent = nil
                 self.poll()
             }
+        }
+    }
+
+    private func holdResendActivity(_ hold: Bool) {
+        if hold, resendActivity == nil {
+            resendActivity = ProcessInfo.processInfo.beginActivity(
+                options: .userInitiatedAllowingIdleSystemSleep, reason: "Keep the DialDeck values fresh")
+        } else if !hold, let activity = resendActivity {
+            ProcessInfo.processInfo.endActivity(activity)
+            resendActivity = nil
         }
     }
 
