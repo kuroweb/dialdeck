@@ -38,10 +38,10 @@ ESP-IDF v6.1。アプリは `firmware/main`。画面は `screen_def_t`（`screen
 
 | ファイル | 役割 |
 | --- | --- |
-| `main.c` | 起動。タッチとノブを、HID か画面へ渡す |
+| `main.c` | 起動。タッチとノブを、HID か画面へ渡す。液晶の休止中は、ノブかタッチで起こされるまで待つ |
 | `display.c` | 液晶 ST77916、タッチ CST816、LVGL、明るさ、無操作時の液晶休止と自動 Light Sleep |
 | `lcd_init_cmds.h` | 液晶の初期化列。出典は上流 v2.2.12 |
-| `knob.c` | ノブの目盛り |
+| `knob.c` | ノブの目盛り。LVGL の入力デバイスにはせず、`main.c` が画面へ渡す |
 | `touchpad.c`, `touchpad_screen.c` | 画面をマウスにするジェスチャ。列の右端の画面なので、左端だけを画面の切り替えに残す |
 | `ble_hid.c` | BLE HID と、今話すホストの切り替え。液晶の休止中は接続イベントを間引く |
 | `host_slots.c` | ペアリングしたホスト。最大 3 |

@@ -24,3 +24,7 @@ bool ui_is_side_swipe_start(lv_point_t p);
 
 // Feed knob detents to the active screen. Call with the LVGL lock held.
 void ui_knob(int detents);
+
+// Stop refreshing the screens while the panel sleeps, and catch up when it wakes. Call with the
+// LVGL lock held.
+void ui_set_idle(bool idle);

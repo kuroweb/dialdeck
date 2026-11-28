@@ -13,7 +13,6 @@
 #include <stdlib.h>
 
 #include "board.h"
-#include "display.h"
 #include "screen.h"
 #include "status_bar.h"
 #include "theme.h"
@@ -35,6 +34,7 @@ static const screen_def_t *const s_defs[UI_SCREEN_COUNT] = {
 };
 
 static lv_obj_t *s_screens[UI_SCREEN_COUNT];
+static lv_timer_t *s_tick;
 static ui_screen_t s_active;
 static lv_point_t s_nav_start;
 
@@ -136,10 +136,6 @@ static void pager_create(lv_obj_t *scr, ui_screen_t index)
 
 static void tick(lv_timer_t *t)
 {
-    // Nothing to show while the panel sleeps; a redraw would only keep the CPU awake.
-    if (display_is_sleeping()) {
-        return;
-    }
     status_bar_refresh();
     if (s_defs[s_active]->tick) {
         s_defs[s_active]->tick();
@@ -155,7 +151,7 @@ void ui_create(void)
         pager_create(s_screens[i], (ui_screen_t)i);
     }
 
-    lv_timer_create(tick, TICK_MS, NULL);
+    s_tick = lv_timer_create(tick, TICK_MS, NULL);
     status_bar_refresh();
     show(UI_SCREEN_AGENTS, LV_SCREEN_LOAD_ANIM_NONE);
 }
@@ -164,5 +160,17 @@ void ui_knob(int detents)
 {
     if (s_defs[s_active]->knob) {
         s_defs[s_active]->knob(detents);
+    }
+}
+
+void ui_set_idle(bool idle)
+{
+    // Nothing to show while the panel sleeps. With this timer paused LVGL has none left to run,
+    // so its task sleeps until a touch.
+    if (idle) {
+        lv_timer_pause(s_tick);
+    } else {
+        lv_timer_resume(s_tick);
+        lv_timer_ready(s_tick);
     }
 }
