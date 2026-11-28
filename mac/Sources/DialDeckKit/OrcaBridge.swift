@@ -144,7 +144,7 @@ public final class OrcaBridge: ObservableObject {
         guard link.state == .ready else { return }
         let data = SummaryFeed.encode(hosts)
         let changed = data != lastSent
-        // Resend unchanged values once a minute too: the device drops values that stop coming,
+        // Resend unchanged values every 50 seconds too: the device drops values that stop coming,
         // which is how it notices that this app has quit (protocol 9).
         guard changed || Date().timeIntervalSince(lastSentAt) >= SummaryFeed.resendInterval else { return }
         lastSent = data

@@ -199,7 +199,7 @@ public final class UsageMonitor: ObservableObject {
         guard link.state == .ready else { return }
         let unknown = [UsageWindow(label: "--", percent: nil, resetsAt: nil)]
         let data = Self.encode(shownProviders.map { ($0, cache[$0] ?? unknown) }, now: Date())
-        // Unchanged values go again once a minute: the device drops values that stop coming.
+        // Unchanged values go again every 50 seconds: the device drops values that stop coming.
         if data != lastSent || Date().timeIntervalSince(lastSentAt) >= SummaryFeed.resendInterval {
             lastSent = data
             lastSentAt = Date()
