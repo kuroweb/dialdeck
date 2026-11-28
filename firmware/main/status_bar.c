@@ -2,10 +2,10 @@
 
 #include <stdio.h>
 
-#include "agents.h"
-#include "agents_screen.h"
 #include "battery.h"
 #include "ble_hid.h"
+#include "home_screen.h"
+#include "summary.h"
 #include "theme.h"
 #include "ui.h"
 
@@ -66,18 +66,21 @@ void status_bar_refresh(void)
     char battery[16];
     battery_text(battery, sizeof(battery));
 
-    // Like the Raycast menu bar: the most urgent status, and a count only when something needs
-    // the user. With no agents, a dim dot; dimmer still before the Mac app has sent anything.
-    const int attention = agents_attention();
-    const int dominant = agents_dominant();
+    // Agents needing the user, else agents working, with their count. With neither, a dim dot;
+    // dimmer still before the Mac app has sent anything.
+    summary_t summary;
+    const bool known = summary_get(&summary);
+    const int needs_you = summary_total(&summary, SUMMARY_NEEDS_YOU);
+    const int working = summary_total(&summary, SUMMARY_WORKING);
     char agents[16];
     lv_color_t agents_color;
-    if (dominant >= 0) {
-        snprintf(agents, sizeof(agents), attention > 0 ? "%s%d" : "%s", agents_status_icon(dominant), attention);
-        agents_color = agents_status_color(dominant);
+    if (needs_you > 0 || working > 0) {
+        const summary_state_t state = needs_you > 0 ? SUMMARY_NEEDS_YOU : SUMMARY_WORKING;
+        snprintf(agents, sizeof(agents), "%s%d", home_state_icon(state), needs_you > 0 ? needs_you : working);
+        agents_color = home_state_color(state);
     } else {
-        snprintf(agents, sizeof(agents), "%s", agents_status_icon(AGENT_IDLE));
-        agents_color = agents_known() ? theme_text_muted() : theme_button_dim();
+        snprintf(agents, sizeof(agents), "%s", home_state_icon(SUMMARY_IDLE));
+        agents_color = known ? theme_text_muted() : theme_button_dim();
     }
 
     for (int i = 0; i < s_count; i++) {

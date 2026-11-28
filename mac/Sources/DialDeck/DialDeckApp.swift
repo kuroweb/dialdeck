@@ -1,7 +1,7 @@
 import DialDeckKit
 import SwiftUI
 
-/// Lives in the menu bar so Orca agents and usage keep reaching the device with no window open. The
+/// Lives in the menu bar so the Orca agent summary and usage keep reaching the device with no window open. The
 /// editor is the settings window, opened from the menu.
 @main
 struct DialDeckApp: App {

@@ -13,7 +13,7 @@ struct MenuContent: View {
     var body: some View {
         Text(deviceText)
         Text(orcaText)
-        Text(usageText)
+        ForEach(usage.shownProviders) { Text(usageText($0)) }
         Divider()
         Button("Settings…") {
             // A menu bar app is not active on its own; without this the window opens behind others.
@@ -40,20 +40,23 @@ struct MenuContent: View {
 
     private var orcaText: String {
         switch orca.state {
-        case .starting: "Orca: starting"
-        case .running(let agents): "Orca: \(agents) agents"
-        case .unavailable(let message): "Orca: \(message)"
+        case .starting: return "Orca: starting"
+        case .unavailable(let message): return "Orca: \(message)"
+        case .running:
+            let reachable = orca.hosts.filter(\.reachable)
+            let total = { (state: HostSummary.State) in reachable.reduce(0) { $0 + $1[state] } }
+            return "Orca: \(total(.needsYou)) needs you · \(total(.working)) working · \(total(.idle)) idle"
         }
     }
 
-    private var usageText: String {
-        switch usage.state {
-        case .off:
-            usage.provider == .off ? "Usage: off" : "\(usage.provider.name): reading…"
+    private func usageText(_ provider: UsageProvider) -> String {
+        switch usage.state(of: provider) {
+        case .reading:
+            "\(provider.name): reading…"
         case .running(let windows), .stale(let windows, _):
-            "\(usage.provider.name): " + windows.map { "\($0.label) \($0.percent.map { "\($0)%" } ?? "--")" }
+            "\(provider.name): " + windows.map { "\($0.label) \($0.percent.map { "\($0)%" } ?? "--")" }
                 .joined(separator: " · ")
-        case .unavailable(let message): "\(usage.provider.name): \(message)"
+        case .unavailable(let message): "\(provider.name): \(message)"
         }
     }
 

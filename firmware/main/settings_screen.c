@@ -23,7 +23,7 @@ typedef enum {
 } setting_group_t;
 
 static const char *const s_group_names[GROUP_COUNT] = {
-    "Agents", "Battery", "Bluetooth", "Display", "TrackPad",
+    "Usage", "Battery", "Bluetooth", "Display", "TrackPad",
 };
 
 typedef enum {

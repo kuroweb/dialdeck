@@ -11,15 +11,14 @@ flowchart LR
     end
     subgraph mac["Mac"]
         system["macOS<br/>キーボード・マウス入力"]
-        app["DialDeck 常駐アプリ<br/>設定・同期・操作の仲介"]
-        agents["Orca<br/>agent の状態と操作"]
+        app["DialDeck 常駐アプリ<br/>設定・件数と使用量の送信"]
+        agents["Orca<br/>agent の状態"]
     end
     usage["Claude / Codex / Cursor<br/>使用量データ"]
 
     firmware -->|"BLE HID<br/>キー・マウス・メディアキー"| system
-    app -->|"BLE GATT 書き込み<br/>設定・agent 一覧・使用量"| firmware
-    firmware -->|"BLE GATT 通知<br/>agent 操作・使用量切り替え"| app
-    app <-->|"Orca CLI<br/>agent 一覧の取得・操作"| agents
+    app <-->|"BLE GATT<br/>設定・agent の件数・使用量"| firmware
+    agents -->|"Orca CLI<br/>worktree ps"| app
     usage -->|"Web API・ローカルデータ"| app
 ```
 
@@ -28,8 +27,8 @@ flowchart LR
 ## つながるもの
 
 1. BLE HID。デバイスがキーボード、マウス、メディアキーになる。接続を持っているのは macOS で、アプリは HID を喋らない。ファームは `firmware/main/ble_hid.c`。
-2. BLE の独自 GATT。アプリが、ボタンの割り当て、タッチパッドと明るさ、Orca の agent の一覧を読み書きする。バイト列は [config-protocol.md](config-protocol.md)。ファームは `firmware/main/config_service.c`、Mac は `mac/Sources/DialDeckKit/DeviceLink.swift`。
-3. Orca との連携。Mac アプリが Orca CLI で、この Mac と保存済みの paired server の agent の一覧を 5 秒ごとに取得し、操作を渡す。ホストごとに別々に取得するので、応答しない server があっても他の一覧は止まらない。デバイスは GATT の action で「この agent をフォーカスして」などと頼む。
+2. BLE の独自 GATT。アプリが、ボタンの割り当て、タッチパッドと明るさを読み書きし、Orca の agent の件数とプランの使用量を書き込む。バイト列は [config-protocol.md](config-protocol.md)。ファームは `firmware/main/config_service.c`、Mac は `mac/Sources/DialDeckKit/DeviceLink.swift`。
+3. Orca との連携。Mac アプリが Orca CLI（`worktree ps --since 7d`）で、この Mac と保存済みの paired server の agent を 5 秒ごとに状態別に数える。ホストごとに別々に取得し、1 回の CLI は 10 秒で打ち切るので、応答しない server があっても他のホストの件数は止まらない。デバイスから Orca は操作しない。
 
 アプリは Bluetooth をスキャンしない。ペアリング済みで、macOS が HID として接続している DialDeck を使う。
 
@@ -47,10 +46,11 @@ ESP-IDF v6.1。アプリは `firmware/main`。画面は `screen_def_t`（`screen
 | `ble_hid.c` | BLE HID と、今話すホストの切り替え |
 | `host_slots.c` | ペアリングしたホスト。最大 3 |
 | `deck_config.c`, `deck_screen.c` | ボタン 9 個。中央と、上から時計回り |
-| `settings.c`, `settings_screen.c` | 左のサイドメニューで分類を選ぶ。右側でタッチパッド、スクロール、画面、Bluetooth を設定し、Battery で残量・電圧・給電状態を確認する |
+| `settings.c`, `settings_screen.c` | 左のサイドメニューで分類を選ぶ。右側で使用量を出す agent、タッチパッド、スクロール、画面、Bluetooth を設定し、Battery で残量・電圧・給電状態を確認する |
 | `config_service.c` | GATT |
-| `agents.c`, `agents_screen.c` | Mac から受け取った agent の表示と操作。8 件ずつのページを縦スワイプかノブで送る。使用量の週次の窓は外側に出す |
-| `usage.c` | Mac から受け取った agent のプランの使用量。Agents 画面の中央に出す |
+| `home_screen.c` | ホーム画面。ノブか縦スワイプでページを送る。1 ページ目は agent の状態別の件数、2 ページ目以降は agent ごとの使用量 |
+| `summary.c` | Mac から受け取った、ホストごとの agent の状態別の件数 |
+| `usage.c` | Mac から受け取った、有効な agent のプランの使用量 |
 | `battery.c` | 電池残量 |
 | `board.h` | ピン |
 | `fonts/` | 日本語フォント。`font_ja_16.c` は `firmware/tools/make-font.sh` の生成物 |
@@ -64,9 +64,9 @@ Swift Package。macOS 14、Swift ツール 6.0、言語モード 5。Xcode の�
 | ターゲット | 役割 |
 | --- | --- |
 | `DialDeckKit` | GATT、ファームと同じバイト列、Orca との連携（`OrcaBridge.swift`）、プランの使用量の取得（`UsageMonitor.swift`） |
-| `DialDeck` | SwiftUI のメニューバー常駐アプリと設定ウィンドウ。サイドバーは Agents、Touchpad、Deck |
+| `DialDeck` | SwiftUI のメニューバー常駐アプリと設定ウィンドウ。サイドバーは Home、Touchpad、Deck |
 
-入口は `mac/Sources/DialDeck/DialDeckApp.swift`。メニューは `MenuContent.swift` で、接続、Orca、使用量の状態と、設定ウィンドウ、ログイン時の起動、終了を置く。ウィンドウを閉じても Orca の agent と使用量は送り続ける。ボタンの編集は `DeckEditorView.swift`、タッチパッドと明るさは `TouchpadSettingsView.swift`。Orca の状態と、使用量を出す agent（Claude、Codex、Cursor）は `AgentsSettingsView.swift`（Agents ページ）で行う。デバイスの Agents 画面の中央をタップしても次へ切り替わる。
+入口は `mac/Sources/DialDeck/DialDeckApp.swift`。メニューは `MenuContent.swift` で、接続、Orca、使用量の状態と、設定ウィンドウ、ログイン時の起動、終了を置く。ウィンドウを閉じても agent の件数と使用量は送り続ける。ボタンの編集は `DeckEditorView.swift`、タッチパッドと明るさは `TouchpadSettingsView.swift`。ホストごとの件数と、使用量を出す agent（Claude、Codex、Cursor）の切り替えは `HomeSettingsView.swift`（Home ページ）。
 
 ビルドは `mac/scripts/build-app.sh`。CoreBluetooth には Bluetooth の使用目的を書いた Info.plist が要るので、SwiftPM の実行ファイルを `.app` に包んで ad hoc 署名する。
 

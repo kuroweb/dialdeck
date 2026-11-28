@@ -19,12 +19,11 @@ public final class DeviceLink: NSObject, ObservableObject {
     static let infoUUID = CBUUID(string: "98D3462D-2EB8-4022-BA87-4F253E72A24B")
     static let deckUUID = CBUUID(string: "98D3462E-2EB8-4022-BA87-4F253E72A24B")
     static let settingsUUID = CBUUID(string: "98D3462F-2EB8-4022-BA87-4F253E72A24B")
-    static let agentsUUID = CBUUID(string: "98D34630-2EB8-4022-BA87-4F253E72A24B")
-    static let actionUUID = CBUUID(string: "98D34631-2EB8-4022-BA87-4F253E72A24B")
+    static let summaryUUID = CBUUID(string: "98D34630-2EB8-4022-BA87-4F253E72A24B")
     static let usageUUID = CBUUID(string: "98D34632-2EB8-4022-BA87-4F253E72A24B")
     static let usageSourcesUUID = CBUUID(string: "98D34633-2EB8-4022-BA87-4F253E72A24B")
     static let hidServiceUUID = CBUUID(string: "1812")
-    static let supportedProtocol: UInt8 = 7
+    static let supportedProtocol: UInt8 = 8
 
     @Published public private(set) var state: State = .searching
     @Published public private(set) var slots: [DeckSlot] = []
@@ -34,21 +33,16 @@ public final class DeviceLink: NSObject, ObservableObject {
     /// False when the usage_sources characteristic is missing (re-pair in System Settings → Bluetooth).
     @Published public private(set) var usageSourcesSupported = false
 
-    /// Called when the device asks Orca to act on an agent.
-    public var onAgentAction: ((AgentAction, String) -> Void)?
-    /// Called when the device refuses a page of the agent list.
-    public var onAgentsWriteFailed: (() -> Void)?
-    /// Called when the device asks to show the next usage provider (its center was tapped).
-    public var onNextUsage: (() -> Void)?
+    /// Called when the device refuses the agent summary.
+    public var onSummaryWriteFailed: (() -> Void)?
     /// Called when the device changes which usage sources are enabled (protocol 5).
     public var onUsageSourcesMask: ((UInt8) -> Void)?
-    static let nextUsageAction: UInt8 = 6
 
     private var central: CBCentralManager!
     private var peripheral: CBPeripheral?
     private var deckCharacteristic: CBCharacteristic?
     private var settingsCharacteristic: CBCharacteristic?
-    private var agentsCharacteristic: CBCharacteristic?
+    private var summaryCharacteristic: CBCharacteristic?
     private var usageCharacteristic: CBCharacteristic? {
         didSet { usageSupported = usageCharacteristic != nil }
     }
@@ -78,23 +72,20 @@ public final class DeviceLink: NSObject, ObservableObject {
         peripheral.writeValue(newSettings.wire, for: settingsCharacteristic, type: .withResponse)
     }
 
-    /// Replace the Orca agent list shown on the device, one write per page. Writes with response
-    /// arrive in order, and a page over one packet is sent as a long write, which CoreBluetooth
-    /// does on its own.
-    public func writeAgents(_ pages: [Data]) {
-        guard let peripheral, let agentsCharacteristic else { return }
-        for page in pages {
-            peripheral.writeValue(page, for: agentsCharacteristic, type: .withResponse)
-        }
+    /// Replace the Orca agent summary shown on the device's home screen.
+    public func writeSummary(_ data: Data) {
+        guard let peripheral, let summaryCharacteristic else { return }
+        peripheral.writeValue(data, for: summaryCharacteristic, type: .withResponse)
     }
 
-    /// Replace the plan usage shown in the middle of the agents screen.
+    /// Replace the plan usage shown on the device's home screen. A value over one packet is sent
+    /// as a long write, which CoreBluetooth does on its own.
     public func writeUsage(_ data: Data) {
         guard let peripheral, let usageCharacteristic else { return }
         peripheral.writeValue(data, for: usageCharacteristic, type: .withResponse)
     }
 
-    /// Which agents may appear in the usage picker and in center-tap cycling (protocol 5).
+    /// Which agents' usage the device shows (protocol 5).
     public func writeUsageSources(_ mask: UInt8) {
         guard let peripheral, let usageSourcesCharacteristic else { return }
         peripheral.writeValue(Data([mask & 0x07]), for: usageSourcesCharacteristic, type: .withResponse)
@@ -135,7 +126,7 @@ public final class DeviceLink: NSObject, ObservableObject {
         peripheral = nil
         deckCharacteristic = nil
         settingsCharacteristic = nil
-        agentsCharacteristic = nil
+        summaryCharacteristic = nil
         usageCharacteristic = nil
         usageSourcesCharacteristic = nil
         usageSourcesSupported = false
@@ -195,19 +186,17 @@ extension DeviceLink: CBPeripheralDelegate {
             guard let info = characteristics.first(where: { $0.uuid == Self.infoUUID }),
                   let deck = characteristics.first(where: { $0.uuid == Self.deckUUID }),
                   let settings = characteristics.first(where: { $0.uuid == Self.settingsUUID }),
-                  let agents = characteristics.first(where: { $0.uuid == Self.agentsUUID }),
-                  let action = characteristics.first(where: { $0.uuid == Self.actionUUID }) else {
+                  let summary = characteristics.first(where: { $0.uuid == Self.summaryUUID }) else {
                 reset(.failed("The config service is incomplete. Update the firmware."))
                 return
             }
             deckCharacteristic = deck
             settingsCharacteristic = settings
-            agentsCharacteristic = agents
+            summaryCharacteristic = summary
             // Optional: macOS may keep the service as it was before usage was added until the
             // device is paired again.
             usageCharacteristic = characteristics.first(where: { $0.uuid == Self.usageUUID })
             usageSourcesCharacteristic = characteristics.first(where: { $0.uuid == Self.usageSourcesUUID })
-            peripheral.setNotifyValue(true, for: action)
             if let usageSources = usageSourcesCharacteristic {
                 peripheral.setNotifyValue(true, for: usageSources)
             }
@@ -241,15 +230,6 @@ extension DeviceLink: CBPeripheralDelegate {
                 settings = DeviceSettings(wire: value)
             case Self.usageSourcesUUID:
                 onUsageSourcesMask?(value.first ?? 0)
-            case Self.actionUUID:
-                // [action, id length, id]
-                if value.first == Self.nextUsageAction {
-                    onNextUsage?()
-                    return
-                }
-                guard value.count >= 2, let action = AgentAction(rawValue: value[0]),
-                      value.count == 2 + Int(value[1]) else { return }
-                onAgentAction?(action, String(decoding: value.dropFirst(2), as: UTF8.self))
             default:
                 break
             }
@@ -258,12 +238,12 @@ extension DeviceLink: CBPeripheralDelegate {
 
     public nonisolated func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
         MainActor.assumeIsolated {
-            if characteristic.uuid == Self.agentsUUID || characteristic.uuid == Self.usageUUID
+            if characteristic.uuid == Self.summaryUUID || characteristic.uuid == Self.usageUUID
                 || characteristic.uuid == Self.usageSourcesUUID {
                 // A refused value is replaced by the next one; it must not break the editor.
                 if let error {
                     NSLog("DialDeck: \(characteristic.uuid) write failed: \(error.localizedDescription)")
-                    if characteristic.uuid == Self.agentsUUID { onAgentsWriteFailed?() }
+                    if characteristic.uuid == Self.summaryUUID { onSummaryWriteFailed?() }
                 }
                 return
             }

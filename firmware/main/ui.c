@@ -35,11 +35,10 @@
 static const screen_def_t menu_screen;
 
 static const screen_def_t *const s_defs[UI_SCREEN_COUNT] = {
-    [UI_SCREEN_AGENTS] = &agents_screen,
+    [UI_SCREEN_HOME] = &home_screen,
     [UI_SCREEN_TOUCHPAD] = &touchpad_screen,
     [UI_SCREEN_DECK] = &deck_screen,
     [UI_SCREEN_SETTINGS] = &settings_screen,
-    [UI_SCREEN_AGENT] = &agent_screen,
     [UI_SCREEN_MENU] = &menu_screen,
 };
 
@@ -179,10 +178,8 @@ static void menu_refresh(void)
 
 static void menu_focus_active(void)
 {
-    // The agent screen is part of Agents, so the menu opens on that icon.
-    const ui_screen_t screen = s_active == UI_SCREEN_AGENT ? UI_SCREEN_AGENTS : s_active;
     for (int i = 0; i < s_menu_count; i++) {
-        if (s_menu_items[i] == screen) {
+        if (s_menu_items[i] == s_active) {
             s_menu_focus = i;
             return;
         }
@@ -212,21 +209,13 @@ static int menu_index_of(ui_screen_t screen)
     return -1;
 }
 
-// Where a side swipe starts from. The open menu uses the icon the knob has focused. The agent
-// screen has no menu entry of its own; it belongs to Agents.
+// Where a side swipe starts from. The open menu uses the icon the knob has focused.
 static int carousel_index(void)
 {
     if (s_active == UI_SCREEN_MENU) {
         return s_menu_focus;
     }
-    const int index = menu_index_of(s_active);
-    if (index >= 0) {
-        return index;
-    }
-    if (s_active == UI_SCREEN_AGENT) {
-        return menu_index_of(UI_SCREEN_AGENTS);
-    }
-    return -1;
+    return menu_index_of(s_active);
 }
 
 static void switch_function(int delta)
@@ -419,7 +408,7 @@ void ui_create(void)
 
     lv_timer_create(tick, TICK_MS, NULL);
     status_bar_refresh();
-    show(UI_SCREEN_AGENTS, LV_SCREEN_LOAD_ANIM_NONE);
+    show(UI_SCREEN_HOME, LV_SCREEN_LOAD_ANIM_NONE);
 }
 
 void ui_knob(int detents)

@@ -67,7 +67,7 @@ static inline lv_color_t theme_busy(void)
 
 #define THEME_FONT_TITLE  (&lv_font_montserrat_20)   // screen titles, menu items
 #define THEME_FONT_BODY   (&lv_font_montserrat_14)   // labels, values, the status bar
-// Text that comes from a host (agent titles) uses font_ja() from fonts/font_ja.h.
+// Text that comes from a host (host names) uses font_ja() from fonts/font_ja.h.
 
 // Layout of a screen, top to bottom. The status bar sits in the band the menu is pulled down from.
 

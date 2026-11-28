@@ -51,6 +51,12 @@ HID のレポート仕様（`firmware/main/ble_hid.c` の report map）を変え
 
 report map を大きくしたとき、HID の初期化を走らせるメインタスクのスタックが足りず、起動直後に再起動を繰り返した。`CONFIG_ESP_MAIN_TASK_STACK_SIZE` を 8192 にしている。
 
+## 設定用 GATT の handle
+
+macOS はペアリング済みのデバイスの GATT の構成を覚えている。版 3 のあとに足した usage は、ペアリングし直すまで Mac アプリから見えなかった。characteristic を途中から消すと、後ろの handle がずれ、覚えた構成のままの Mac が別の値に書き込むことになる。
+
+版 8 では agents を同じ UUID と位置のまま summary に置き換え、使わなくなった action は reserved として残した。ペアリングし直さずに版 7 から書き込んだ実機で、summary と usage の書き込みが拒否されずに通ることを確かめた。
+
 ## 複数ホストの切り替え
 
 接続先は最大 3 台（`firmware/main/host_slots.c`）。ふだんは選んだホストの identity アドレスだけを許可リストに入れ、一覧に出ないアドバタイズにしている。

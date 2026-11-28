@@ -4,7 +4,7 @@
 
 - Stream Deck のように、画面のボタンでショートカットを送る
 - ノブでスクロールし、画面をタッチパッドにしてマウスとして使う
-- Orca と連携し、エージェントの状態表示や操作をする
+- Orca の agent が状態別に何件あるかと、Claude・Codex・Cursor のプランの使用量を表示する
 
 DialDeck の実行体は二つ。デバイスのファームウェアと、Mac のメニューバー常駐アプリ。
 
@@ -24,7 +24,7 @@ flowchart LR
     app <-->|Orca CLI| agents
 ```
 
-入力はデバイスから macOS に届く。DialDeck アプリは Orca とデバイスの間で情報と操作を仲介する。通信内容とファイルの対応は [docs/architecture.md](docs/architecture.md)。
+入力はデバイスから macOS に届く。DialDeck アプリは Orca の agent の件数と使用量を読み、デバイスに送る。通信内容とファイルの対応は [docs/architecture.md](docs/architecture.md)。
 
 ## 技術スタック
 
@@ -33,7 +33,7 @@ flowchart LR
 | ファームウェア | ESP-IDF v6.1、NimBLE、LVGL 9、`esp_lcd_st77916` | `firmware/`。アプリは `firmware/main` |
 | Mac アプリ | Swift 6.0 の Package、macOS 14、CoreBluetooth、SwiftUI | `mac/`。Xcode のプロジェクトは無い |
 | デバイスとの接続 | BLE HID（キーボード、マウス、メディアキー）と、独自 GATT | [docs/config-protocol.md](docs/config-protocol.md) |
-| Orca | agent の一覧を Mac アプリが Orca CLI で取得し、デバイスは GATT 経由で操作を頼む | `mac/Sources/DialDeckKit/OrcaBridge.swift` |
+| Orca | Mac アプリが Orca CLI で agent の状態を数え、GATT でデバイスに送る。デバイスからは操作しない | `mac/Sources/DialDeckKit/OrcaBridge.swift` |
 | エディタ | Cursor。C は Apple clangd、Swift は SourceKit-LSP | [docs/editor.md](docs/editor.md) |
 
 無線は BLE だけ。Wi-Fi と OTA は使わない。USB は書き込み、ログ、充電。

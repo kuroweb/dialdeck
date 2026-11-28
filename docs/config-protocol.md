@@ -1,6 +1,6 @@
 # 設定用 GATT サービス
 
-Mac アプリがボタン画面の割り当てと、タッチパッドなどの設定を読み書きし、Orca の agent をやり取りするための BLE GATT サービス。ファーム側は `firmware/main/config_service.c`、Mac 側は `mac/Sources/DialDeckKit/DeviceLink.swift`。
+Mac アプリがボタン画面の割り当てと、タッチパッドなどの設定を読み書きし、Orca の agent の件数とプランの使用量を送るための BLE GATT サービス。ファーム側は `firmware/main/config_service.c`、Mac 側は `mac/Sources/DialDeckKit/DeviceLink.swift`。
 
 macOS は DialDeck をキーボードとマウスとして接続したままにする。Mac アプリはスキャンせず、接続済みの DialDeck を取得して同じ接続でこのサービスを使う。
 
@@ -12,14 +12,14 @@ macOS は DialDeck をキーボードとマウスとして接続したままに�
 | info | `98d3462d-2eb8-4022-ba87-4f253e72a24b` |
 | deck | `98d3462e-2eb8-4022-ba87-4f253e72a24b` |
 | settings | `98d3462f-2eb8-4022-ba87-4f253e72a24b` |
-| agents | `98d34630-2eb8-4022-ba87-4f253e72a24b` |
-| action | `98d34631-2eb8-4022-ba87-4f253e72a24b` |
+| summary | `98d34630-2eb8-4022-ba87-4f253e72a24b` |
+| reserved | `98d34631-2eb8-4022-ba87-4f253e72a24b` |
 | usage | `98d34632-2eb8-4022-ba87-4f253e72a24b` |
 | usage_sources | `98d34633-2eb8-4022-ba87-4f253e72a24b` |
 
 ## info（読み取り）
 
-3 バイト: `[プロトコル版, スロット数, ラベル長]`。今はプロトコル版 7、スロット数 9、ラベル長 16。Mac アプリはプロトコル版 7 だけを受け付ける。
+3 バイト: `[プロトコル版, スロット数, ラベル長]`。今はプロトコル版 8、スロット数 9、ラベル長 16。Mac アプリはプロトコル版 8 だけを受け付ける。
 
 ## deck（読み取り・書き込み、暗号化必須）
 
@@ -57,34 +57,50 @@ macOS は DialDeck をキーボードとマウスとして接続したままに�
 - 読み取り: 今の値
 - 書き込み: 24 バイトで全部を置き換える。範囲外の値が 1 つでもあれば何も変えず `Value Not Allowed` で拒否する。受け付けると、すぐに反映して NVS に保存し、デバイスの設定画面の表示も更新する
 
-## agents（書き込み、暗号化必須）
+## summary（書き込み、暗号化必須、プロトコル版 8）
 
-Mac アプリが Orca の agent の一覧を丸ごと書き込む。一覧が変わったときと、デバイスがつなぎ直したときに送る。一覧は 8 件ずつのページに分け、ページ 0 から順に 1 ページ 1 回で書き込む。1 回は最大 512 バイトで、1 パケットに収まらないときは long write になる。
+ホームの 1 ページ目に出す、Orca の agent の状態別の件数。Mac アプリが、この Mac と保存済みの paired server ごとに数えて書き込む。変わったときと、デバイスがつなぎ直したときに送る。
 
-`[ページ番号][ページ数][件数]` に続けて、agent ごとに次を並べる。件数は最大 8 で、最後のページ以外は 8。全体は最大 32 件（4 ページ）。デバイスは最後のページを受け取ったときに一覧を置き換える。順番が飛んだページは拒否する。
+`[ホスト数]` に続けて、ホストごとに `[フラグ][Needs you][Working][Idle][名前の長さ][名前]`。ホスト数は最大 4。先頭がこの Mac、続けて paired server を名前順に並べる。
 
 | 長さ | 内容 |
 | --- | --- |
-| 1 | 状態（0 blocked、1 done、2 working、3 idle、4 unknown）。この順に並べて送る |
-| 1 + n | Mac アプリが Orca の terminal を引く不透明な短い ID。先頭 1 バイトが長さ、最大 23 バイト |
-| 1 + n | タイトル（Orca の `taskTitle`、`displayName`、`conversationName`、`prompt`、`agentType` の順で最初にあるものの 1 行目）。UTF-8、最大 95 バイト |
-| 1 + n | 詳細。paired server の agent は 1 行目に server の名前。続けて、blocked の agent が聞いていること（terminal の画面の最後の 4 行。チャットは待っているツールか最後の返答）。UTF-8、最大 159 バイト。どちらも無ければ空 |
+| 1 | フラグ。bit0 は、Mac アプリがそのホストを読めたとき 1。0 のとき件数は 0 |
+| 1 | Needs you の件数 |
+| 1 | Working の件数 |
+| 1 | Idle の件数 |
+| 1 + n | ホストの名前（この Mac は `This Mac`、server は Orca に保存した名前）。UTF-8、最大 31 バイト。文字の途中で切らない |
 
-文字の途中で切らない。1 ページが 512 バイトを超えるときは、先に詳細を短くし、それでも超えればタイトルを最短 32 バイトまで短くする。形式が崩れていれば `Value Not Allowed` で拒否し、前の一覧のまま変えない。拒否されたら、Mac アプリは次の取得で一覧を全ページ送り直す。
+件数は 255 で止める。形式が崩れていれば `Value Not Allowed` で拒否し、前の値のまま変えない。拒否されたら、Mac アプリは次の取得で送り直す。
 
-状態は Orca の `worktree ps` の `state` から決める。`blocked`（権限の確認など）と `waiting`（ユーザーへの質問）は blocked、`working` は working。`done` は、ワークスペースが未読（`unread`）なら done、既読なら idle。Orca は終わったチャットを閉じるまで done のまま残すので、既読のものまで done にすると、ステータスバーの件数（blocked と done の数）が膨らむ。それ以外は unknown。
+件数は `orca worktree ps --since 7d --json` の `worktrees[].agents[].state` から数える。7 日より前から使っていないワークスペースの agent は数えない。
+
+| Orca の `state` | `worktree ps` の表示 | デバイス |
+| --- | --- | --- |
+| `blocked`（権限や信頼の確認） | blocked | Needs you |
+| `waiting`（ユーザーへの質問） | waiting | Needs you |
+| `working` | working | Working |
+| `done`（プロンプトで待っている） | idle | Idle |
+| それ以外 | | 数えない |
+
+この Mac の `worktree ps --since` は paired server の行（`hostId` が `runtime:<id>`）も返すが、server はそれぞれ `--environment <id>` で別に読むので、この Mac の分からは外す。`agents[].children`（subagent やコマンド）は数えない。
+
+## reserved（通知、プロトコル版 8）
+
+版 7 までの action。後ろの usage と usage_sources の handle をずらさないために残している。何も通知しない。
 
 ## usage（書き込み、暗号化必須）
 
-Agents 画面の中央に出す、agent のプランの使用量。有効にした agent（Claude、Codex、Cursor）だけを、Mac の設定かデバイスの設定 → Usage、または Agents 画面の中央タップ（action の 6）で選べる。読み取りは Claude と Codex が 1 分、Cursor が 5 分ごと。429 などで失敗したら間隔を延ばし、前の値を送る。変わったときと、デバイスがつなぎ直したときに書き込む。
+ホームの 2 ページ目以降に出す、agent のプランの使用量。usage_sources で有効にした agent（Claude、Codex、Cursor）を、この順にまとめて送る。デバイスは 1 つにつき 1 ページ出す。読み取りは Codex が 1 分、Claude と Cursor が 5 分ごと。429 などで失敗したら間隔を延ばし、前の値を送る。まだ読めていない agent は、ラベル `--`、使用率不明の窓 1 つで送る。変わったときと、デバイスがつなぎ直したときに書き込む。1 パケットに収まらないときは long write になる。
 
-`[名前の長さ][名前][窓の数]` に続けて、窓ごとに `[ラベルの長さ][ラベル][使用率][リセットまでの分]`。
+`[agent の数]` に続けて、agent ごとに `[名前の長さ][名前][窓の数]` と、窓ごとに `[ラベルの長さ][ラベル][使用率][リセットまでの分]`。
 
 | 長さ | 内容 |
 | --- | --- |
-| 1 + n | 名前（`Claude` など）。最大 15 バイト。空なら使用量を出さない |
-| 1 | 窓の数。最大 2 |
-| 1 + n | 窓のラベル（`5h`、`7d` など）。最大 7 バイト |
+| 1 | agent の数。最大 3。0 なら使用量のページを出さない |
+| 1 + n | 名前（`Claude` など）。最大 15 バイト |
+| 1 | 窓の数。最大 2。1 つ目を外側、2 つ目を内側のゲージに出す |
+| 1 + n | 窓のラベル（`5h`、`7d`、`Month` など）。最大 7 バイト |
 | 1 | 使用率（%）。0〜100、255 は不明 |
 | 2 | 送った時点からリセットまでの分（リトルエンディアン）。0xFFFF は不明 |
 
@@ -98,19 +114,7 @@ Mac アプリが GATT を版 3 の構成のまま覚えていて usage が見つ
 - 書き込み: 1 バイトで置き換える。下位 3 ビット以外は無視する
 - 通知: デバイス側でマスクが変わったとき、同じ 1 バイトを送る
 
-Mac アプリは接続時に読み、Agents の Usage sources と同期する。Mac でトグルしたときは書き込む。通知を受けたときも Mac 側を更新する。中央タップ（action 6）の順序は、このマスクと同じ。
-
-## action（通知）
-
-デバイスで agent を操作したとき、デバイスから Mac アプリに通知する。Mac アプリは接続時に購読する。
-
-`[操作][ID の長さ][pane ID]`。操作は 1 Focus、2 Enter、3 Esc、4 上、5 下、6 次の使用量。
-
-- Focus: この Mac の Orca で対象の agent のタブを開き、Orca を前面に出す。terminal、チャット、folder workspace、paired server の agent のどれにも効く
-- Enter / Esc / 上 / 下: 対象の terminal へ対応するキー入力を送る。paired server の terminal にも送る
-
-terminal を持たない Orca のチャットの agent では、キー入力の操作は何もしない。
-- 次の使用量: Agents 画面の中央をタップしたときに送る。ID は空。Mac アプリは、usage_sources で有効な agent だけを Off → Claude → Codex → Cursor の順で 1 つ進め、usage を書き込み直す
+Mac アプリは接続時に読み、設定画面の Home → Usage のトグルと同期する。Mac でトグルしたときは書き込む。通知を受けたときも Mac 側を更新する。
 
 ## 版の履歴
 
@@ -123,3 +127,4 @@ terminal を持たない Orca のチャットの agent では、キー入力の�
 | 5 | usage_sources を追加。デバイス設定の Usage と Mac の Usage sources を同期する |
 | 6 | agent_host を追加。デバイスと Mac の選択中ホストを同期する |
 | 7 | agent_host を削除。agent の連携先を Orca だけにする |
+| 8 | agents を summary（ホストごとの状態別の件数）に、action を reserved に置き換える。usage は有効な agent をまとめて送る。デバイスから agent を操作しない |

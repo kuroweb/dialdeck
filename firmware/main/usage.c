@@ -32,25 +32,34 @@ static bool read_string(const uint8_t **p, const uint8_t *end, char *dst, size_t
     return true;
 }
 
-// [name len][name][window count] then per window [label len][label][percent][reset minutes LE16].
+// [provider count] then per provider [name len][name][window count] and per window
+// [label len][label][percent][reset minutes LE16].
 bool usage_replace(const uint8_t *data, size_t len)
 {
     const uint8_t *p = data;
     const uint8_t *end = data + len;
     usage_t parsed = { 0 };
-    if (!read_string(&p, end, parsed.name, sizeof(parsed.name)) || p >= end || *p > USAGE_WINDOWS) {
+    if (p >= end || *p > USAGE_PROVIDERS) {
         return false;
     }
     parsed.count = *p++;
-    for (int i = 0; i < parsed.count; i++) {
-        usage_window_t *w = &parsed.windows[i];
-        if (!read_string(&p, end, w->label, sizeof(w->label)) || end - p < 3 ||
-            (p[0] > 100 && p[0] != USAGE_UNKNOWN)) {
+    for (int n = 0; n < parsed.count; n++) {
+        usage_provider_t *provider = &parsed.providers[n];
+        if (!read_string(&p, end, provider->name, sizeof(provider->name)) || p >= end ||
+            *p > USAGE_WINDOWS) {
             return false;
         }
-        w->percent = p[0];
-        w->reset_minutes = p[1] | (p[2] << 8);
-        p += 3;
+        provider->count = *p++;
+        for (int i = 0; i < provider->count; i++) {
+            usage_window_t *w = &provider->windows[i];
+            if (!read_string(&p, end, w->label, sizeof(w->label)) || end - p < 3 ||
+                (p[0] > 100 && p[0] != USAGE_UNKNOWN)) {
+                return false;
+            }
+            w->percent = p[0];
+            w->reset_minutes = p[1] | (p[2] << 8);
+            p += 3;
+        }
     }
     if (p != end) {
         return false;

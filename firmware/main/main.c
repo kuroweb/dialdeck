@@ -1,4 +1,3 @@
-#include "agents.h"
 #include "battery.h"
 #include "ble_hid.h"
 #include "deck_config.h"
@@ -10,6 +9,7 @@
 #include "knob.h"
 #include "nvs_flash.h"
 #include "settings.h"
+#include "summary.h"
 #include "touchpad.h"
 #include "ui.h"
 #include "usage.h"
@@ -85,7 +85,7 @@ void app_main(void)
     settings_load();
     deck_config_load();
     host_slots_load();
-    agents_init();
+    summary_init();
     usage_init();
     usage_sources_load();
 

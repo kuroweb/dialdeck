@@ -1,18 +1,14 @@
 import Foundation
 import SQLite3
 
-/// Coding agent whose plan usage is shown in the middle of the device's agents screen.
+/// Coding agent whose plan usage is shown on the device's home screen.
 public enum UsageProvider: String, CaseIterable, Identifiable, Sendable {
-    case off, claude, codex, cursor
+    case claude, codex, cursor
 
     public var id: String { rawValue }
 
-    /// Agents whose usage may be offered on this Mac (not Off).
-    public static let configurable: [UsageProvider] = [.claude, .codex, .cursor]
-
     public var name: String {
         switch self {
-        case .off: "Off"
         case .claude: "Claude"
         case .codex: "Codex"
         case .cursor: "Cursor"
@@ -20,27 +16,20 @@ public enum UsageProvider: String, CaseIterable, Identifiable, Sendable {
     }
 
     /// Bit in the usage_sources GATT byte (protocol 5).
-    public var sourceBit: UInt8? {
+    public var sourceBit: UInt8 {
         switch self {
         case .claude: 1 << 0
         case .codex: 1 << 1
         case .cursor: 1 << 2
-        case .off: nil
         }
     }
 
     public static func enabledProviders(from mask: UInt8) -> Set<UsageProvider> {
-        Set(configurable.filter { provider in
-            guard let bit = provider.sourceBit else { return false }
-            return mask & bit != 0
-        })
+        Set(allCases.filter { mask & $0.sourceBit != 0 })
     }
 
     public static func mask(from enabled: Set<UsageProvider>) -> UInt8 {
-        configurable.reduce(UInt8(0)) { partial, provider in
-            guard enabled.contains(provider), let bit = provider.sourceBit else { return partial }
-            return partial | bit
-        }
+        enabled.reduce(UInt8(0)) { $0 | $1.sourceBit }
     }
 }
 
@@ -51,9 +40,9 @@ public struct UsageWindow: Equatable, Sendable {
     public var resetsAt: Date?
 }
 
-/// Reads plan usage for the chosen provider and writes it to the device. Local logs are read once
-/// a minute; web APIs every five minutes, and less often after they answer 429, with the last
-/// values kept on the device in the meantime.
+/// Reads plan usage for every enabled provider and writes them to the device together. Local logs
+/// are read once a minute; web APIs every five minutes, and less often after they answer 429, with
+/// the last values kept on the device in the meantime.
 ///
 /// Claude: the usage endpoint Claude Code's /usage reads, with the OAuth token Claude Code keeps
 /// in the login keychain.
@@ -65,28 +54,21 @@ public struct UsageWindow: Equatable, Sendable {
 @MainActor
 public final class UsageMonitor: ObservableObject {
     public enum State: Equatable {
-        case off
+        case reading
         case running([UsageWindow])
         case stale([UsageWindow], String)   // the last values, and why reading again failed
         case unavailable(String)
     }
 
-    static let providerKey = "usageProvider"
     private static let enabledProvidersKey = "usageEnabledProviders"
 
-    @Published public private(set) var state: State = .off
+    /// Per enabled provider. A provider not read yet is `.reading`.
+    @Published public private(set) var states: [UsageProvider: State] = [:]
     @Published public private(set) var enabledProviders: Set<UsageProvider>
-    @Published public var provider: UsageProvider {
-        didSet {
-            UserDefaults.standard.set(provider.rawValue, forKey: Self.providerKey)
-            syncStateForProvider()
-            poll()
-        }
-    }
 
-    /// Off plus agents enabled in settings (picker and device tap use this order).
-    public var selectableProviders: [UsageProvider] {
-        [.off] + UsageProvider.configurable.filter { enabledProviders.contains($0) }
+    /// Enabled providers in the order the device shows them.
+    public var shownProviders: [UsageProvider] {
+        UsageProvider.allCases.filter { enabledProviders.contains($0) }
     }
 
     private let link: DeviceLink
@@ -102,34 +84,26 @@ public final class UsageMonitor: ObservableObject {
 
     public init(link: DeviceLink) {
         self.link = link
-        let enabled = Self.loadEnabledProviders()
-        enabledProviders = enabled
-        var chosen = UsageProvider(rawValue: UserDefaults.standard.string(forKey: Self.providerKey) ?? "") ?? .off
-        if chosen != .off, !enabled.contains(chosen) {
-            chosen = .off
-        }
-        provider = chosen
-        link.onNextUsage = { [weak self] in self?.showNext() }
+        enabledProviders = Self.loadEnabledProviders()
         link.onUsageSourcesMask = { [weak self] in self?.applyEnabledMaskFromDevice($0) }
     }
 
+    public func state(of provider: UsageProvider) -> State {
+        states[provider] ?? .reading
+    }
+
     public func isProviderEnabled(_ provider: UsageProvider) -> Bool {
-        provider == .off || enabledProviders.contains(provider)
+        enabledProviders.contains(provider)
     }
 
     public func setProviderEnabled(_ provider: UsageProvider, enabled: Bool) {
-        guard UsageProvider.configurable.contains(provider) else { return }
         var set = enabledProviders
         if enabled {
             set.insert(provider)
         } else {
             set.remove(provider)
         }
-        enabledProviders = set
-        UserDefaults.standard.set(set.map(\.rawValue).sorted(), forKey: Self.enabledProvidersKey)
-        if !enabled, self.provider == provider {
-            self.provider = .off
-        }
+        replaceEnabled(set)
         if !applyingDeviceMask, link.usageSourcesSupported {
             link.writeUsageSources(UsageProvider.mask(from: set))
         }
@@ -138,31 +112,21 @@ public final class UsageMonitor: ObservableObject {
     /// Device settings or a GATT read/notify replaced the mask (protocol 5).
     public func applyEnabledMaskFromDevice(_ mask: UInt8) {
         applyingDeviceMask = true
-        let set = UsageProvider.enabledProviders(from: mask)
+        replaceEnabled(UsageProvider.enabledProviders(from: mask))
+        applyingDeviceMask = false
+    }
+
+    private func replaceEnabled(_ set: Set<UsageProvider>) {
         enabledProviders = set
         UserDefaults.standard.set(set.map(\.rawValue).sorted(), forKey: Self.enabledProvidersKey)
-        if provider != .off, !set.contains(provider) {
-            provider = .off
-        }
-        applyingDeviceMask = false
+        poll()
     }
 
     private static func loadEnabledProviders() -> Set<UsageProvider> {
         guard let raw = UserDefaults.standard.stringArray(forKey: enabledProvidersKey) else {
-            return Set(UsageProvider.configurable)
+            return Set(UsageProvider.allCases)
         }
         return Set(raw.compactMap(UsageProvider.init(rawValue:)))
-    }
-
-    /// Switch to the next enabled provider, wrapping around through Off.
-    public func showNext() {
-        let order = selectableProviders
-        guard !order.isEmpty else {
-            provider = .off
-            return
-        }
-        let index = order.firstIndex(of: provider) ?? 0
-        provider = order[(index + 1) % order.count]
     }
 
     public func start() {
@@ -174,24 +138,7 @@ public final class UsageMonitor: ObservableObject {
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.checkLink() }
         }
-        syncStateForProvider()
         poll()
-    }
-
-    /// Match `state` and the device payload to the selected provider (not the previous fetch).
-    private func syncStateForProvider() {
-        if provider == .off {
-            state = .off
-            send(provider, [])
-            return
-        }
-        if let windows = cache[provider] {
-            state = .running(windows)
-            send(provider, windows)
-        } else {
-            state = .off
-            send(provider, [UsageWindow(label: "--", percent: nil, resetsAt: nil)])
-        }
     }
 
     private func checkLink() {
@@ -208,28 +155,23 @@ public final class UsageMonitor: ObservableObject {
         provider == .codex ? 60 : 300
     }
 
+    /// Read every enabled provider that is due, and send the device the values known so far, which
+    /// also keeps its reset times current.
     private func poll() {
-        let provider = provider
-        guard provider != .off else {
-            state = .off
-            send(provider, [])
-            return
-        }
-        guard Date() >= nextFetch[provider, default: .distantPast], !fetching.contains(provider) else {
-            // Not yet: keep the device's reset times current from the last values.
-            if let windows = cache[provider] { send(provider, windows) }
-            return
-        }
-        fetching.insert(provider)
-        Task.detached {
-            let result: Result<[UsageWindow], Error>
-            do {
-                result = .success(try await Self.fetch(provider))
-            } catch {
-                result = .failure(error)
+        for provider in shownProviders
+        where Date() >= nextFetch[provider, default: .distantPast] && !fetching.contains(provider) {
+            fetching.insert(provider)
+            Task.detached {
+                let result: Result<[UsageWindow], Error>
+                do {
+                    result = .success(try await Self.fetch(provider))
+                } catch {
+                    result = .failure(error)
+                }
+                await MainActor.run { self.finish(provider, result) }
             }
-            await MainActor.run { self.finish(provider, result) }
         }
+        send()
     }
 
     private func finish(_ provider: UsageProvider, _ result: Result<[UsageWindow], Error>) {
@@ -240,53 +182,50 @@ public final class UsageMonitor: ObservableObject {
             cache[provider] = windows
             backoff[provider] = nil
             nextFetch[provider] = Date().addingTimeInterval(normal)
+            states[provider] = .running(windows)
         case .failure(let error):
             // Back off, doubling up to half an hour, or as long as the server asks.
             let wait = min(max(backoff[provider].map { $0 * 2 } ?? normal, normal), 1800)
             backoff[provider] = wait
             let retryAfter = (error as? FetchError)?.retryAfter ?? 0
             nextFetch[provider] = Date().addingTimeInterval(max(wait, retryAfter))
+            if let windows = cache[provider] {
+                states[provider] = .stale(windows, error.localizedDescription)
+            } else {
+                states[provider] = .unavailable(error.localizedDescription)
+            }
         }
-        // The choice may have changed while fetching.
-        guard self.provider == provider else { return }
-        switch (result, cache[provider]) {
-        case (.success(let windows), _):
-            state = .running(windows)
-            send(provider, windows)
-        case (.failure(let error), let windows?):
-            state = .stale(windows, error.localizedDescription)
-            send(provider, windows)
-        case (.failure(let error), nil):
-            state = .unavailable(error.localizedDescription)
-            send(provider, [UsageWindow(label: "--", percent: nil, resetsAt: nil)])
-        }
+        send()
     }
 
-    private func send(_ provider: UsageProvider, _ windows: [UsageWindow]) {
+    private func send() {
         guard link.state == .ready else { return }
-        let data = Self.encode(provider, windows, now: Date())
+        let unknown = [UsageWindow(label: "--", percent: nil, resetsAt: nil)]
+        let data = Self.encode(shownProviders.map { ($0, cache[$0] ?? unknown) }, now: Date())
         if data != lastSent {
             lastSent = data
             link.writeUsage(data)
         }
     }
 
-    /// [name len][name][window count] then per window [label len][label][percent][reset minutes LE16].
-    /// An empty name tells the device to show no usage.
-    static func encode(_ provider: UsageProvider, _ windows: [UsageWindow], now: Date) -> Data {
-        let name = provider == .off ? "" : provider.name
-        var data = Data([UInt8(name.utf8.count)])
-        data.append(contentsOf: name.utf8)
-        let shown = windows.prefix(2)
-        data.append(UInt8(shown.count))
-        for window in shown {
-            let label = Data(window.label.utf8.prefix(7))
-            data.append(UInt8(label.count))
-            data.append(label)
-            data.append(window.percent.map { UInt8(min(max($0, 0), 100)) } ?? 0xFF)
-            let minutes = window.resetsAt.map { UInt16(min(max($0.timeIntervalSince(now) / 60, 0), 0xFFFE)) } ?? 0xFFFF
-            data.append(UInt8(minutes & 0xFF))
-            data.append(UInt8(minutes >> 8))
+    /// [provider count] then per provider [name len][name][window count] and per window
+    /// [label len][label][percent][reset minutes LE16].
+    static func encode(_ providers: [(UsageProvider, [UsageWindow])], now: Date) -> Data {
+        var data = Data([UInt8(providers.count)])
+        for (provider, windows) in providers {
+            data.append(UInt8(provider.name.utf8.count))
+            data.append(contentsOf: provider.name.utf8)
+            let shown = windows.prefix(2)
+            data.append(UInt8(shown.count))
+            for window in shown {
+                let label = Data(window.label.utf8.prefix(7))
+                data.append(UInt8(label.count))
+                data.append(label)
+                data.append(window.percent.map { UInt8(min(max($0, 0), 100)) } ?? 0xFF)
+                let minutes = window.resetsAt.map { UInt16(min(max($0.timeIntervalSince(now) / 60, 0), 0xFFFE)) } ?? 0xFFFF
+                data.append(UInt8(minutes & 0xFF))
+                data.append(UInt8(minutes >> 8))
+            }
         }
         return data
     }
@@ -304,7 +243,6 @@ public final class UsageMonitor: ObservableObject {
 
     private nonisolated static func fetch(_ provider: UsageProvider) async throws -> [UsageWindow] {
         switch provider {
-        case .off: []
         case .claude: try await fetchClaude()
         case .codex: try fetchCodex()
         case .cursor: try await fetchCursor()
