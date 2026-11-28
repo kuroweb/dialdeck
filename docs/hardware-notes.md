@@ -47,6 +47,8 @@ CST816 のタッチドライバは、INT ピン（GPIO7）のために GPIO の 
 
 Display の Sleep after は Never、15 秒、30 秒、1 分、2 分、5 分、10 分、15 分、30 分から選ぶ（既定 30 秒）。設定時間が経過するとバックライトと液晶を休止し、自動 Light Sleep を許可する。タッチ（GPIO7）とノブ（GPIO1、GPIO2）で復帰する。GPIO wake は割り込み方式を LOW level に変えるため、スリープ直前に設定し、復帰時にタッチの falling edge とノブの any edge に戻す。ESP-IDF v6.1 の FreeRTOS は自動 Light Sleep のため、単一コア・1 kHz の tickless idle にする。BLE モデムスリープと自動 Light Sleep を有効にし、BLE 接続を維持する構成にしている。画面オフ中の入力処理は 100 ms 間隔、ADC 測定は 10 秒間隔。消費電流と一晩の残量変化はまだ測定していない。
 
+USB Serial/JTAG（書き込みとログ）は、チップが一度 Light Sleep に入ると止まり、リセットするまで戻らない。そのため `firmware/main/battery.c` が、外部から給電中（4.3 V 超か USB ホストの接続）は Light Sleep を止めるロックを持つ。電池だけで動いている間は眠る。電池で眠った後に USB をつないで、書き込みとログが使えるかは確かめていない。使えなければデバイスをリセットする。
+
 ## BLE の接続パラメータ
 
 Mac（macOS の bluetoothd）は、つないだ直後に 30 ms、その後 15 ms・latency 0・supervision timeout 720 ms にする。

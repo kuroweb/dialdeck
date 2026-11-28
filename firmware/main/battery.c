@@ -8,6 +8,7 @@
 #include "esp_adc/adc_cali_scheme.h"
 #include "esp_adc/adc_oneshot.h"
 #include "esp_log.h"
+#include "esp_pm.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -39,6 +40,10 @@ static adc_oneshot_unit_handle_t s_adc;
 static adc_cali_handle_t s_cali;
 static adc_channel_t s_channel;
 static atomic_bool s_charging;
+// Held while on external power. The USB Serial/JTAG port stops for good once the chip enters
+// Light Sleep, and ESP-IDF's own guard (CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION) was seen to let go of a
+// connected port while the panel slept. On USB or a charger there is no battery to save.
+static esp_pm_lock_handle_t s_external_power_lock;
 static atomic_int s_percent = -1;
 static atomic_int s_voltage_mv = -1;
 
@@ -76,7 +81,7 @@ static int percent_for(int mv)
 static void battery_task(void *arg)
 {
     float smoothed = 0;
-    bool was_charging = false;
+    bool was_charging = true;   // battery_init() took the lock
     while (1) {
         const int pin_mv = read_pin_mv();
         if (pin_mv < 0) {
@@ -93,6 +98,10 @@ static void battery_task(void *arg)
             smoothed = mv;
         } else {
             smoothed += SMOOTHING * (mv - smoothed);
+        }
+        if (charging != was_charging) {
+            ESP_ERROR_CHECK(charging ? esp_pm_lock_acquire(s_external_power_lock)
+                                     : esp_pm_lock_release(s_external_power_lock));
         }
         was_charging = charging;
         atomic_store(&s_charging, charging);
@@ -123,6 +132,10 @@ void battery_init(void)
         .bitwidth = ADC_BITWIDTH_DEFAULT,
     };
     ESP_ERROR_CHECK(adc_cali_create_scheme_curve_fitting(&cali_cfg, &s_cali));
+
+    // Stay out of Light Sleep until the first reading says the device runs on its battery.
+    ESP_ERROR_CHECK(esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "external_power", &s_external_power_lock));
+    ESP_ERROR_CHECK(esp_pm_lock_acquire(s_external_power_lock));
 
     xTaskCreate(battery_task, "battery", 3072, NULL, 2, NULL);
 }

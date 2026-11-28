@@ -2,7 +2,8 @@
 
 #include <stdbool.h>
 
-// Start sampling the battery voltage in the background.
+// Start sampling the battery voltage in the background. Automatic Light Sleep is held off while
+// the device runs on external power.
 void battery_init(void);
 
 // True while USB or a charger powers the device, which also charges the battery.
