@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "ble_hid.h"
+#include "countdown.h"
 #include "esp_lvgl_port.h"
 #include "font_ja.h"
 #include "ring.h"
@@ -238,21 +239,6 @@ static lv_color_t usage_color(int percent)
     return percent >= 90 ? theme_danger() : percent >= 70 ? theme_warning() : theme_accent_text();
 }
 
-// "45m" and "3h 20m" within a few hours, whole hours up to a week (a weekly limit reads as hours
-// left), days beyond.
-static void format_reset(char *buf, size_t len, int minutes)
-{
-    if (minutes < 60) {
-        snprintf(buf, len, LV_SYMBOL_REFRESH " %dm", minutes);
-    } else if (minutes < 10 * 60) {
-        snprintf(buf, len, LV_SYMBOL_REFRESH " %dh %dm", minutes / 60, minutes % 60);
-    } else if (minutes <= 7 * 24 * 60) {
-        snprintf(buf, len, LV_SYMBOL_REFRESH " %dh", minutes / 60);
-    } else {
-        snprintf(buf, len, LV_SYMBOL_REFRESH " %dd", minutes / (24 * 60));
-    }
-}
-
 static void usage_page_create(lv_obj_t *page, usage_page_t *u)
 {
     // The first window is the outer gauge, the second the inner one.
@@ -303,7 +289,9 @@ static void refresh_usage_page(usage_page_t *u, const usage_provider_t *provider
         lv_label_set_text(u->values[i], text);
         lv_obj_set_style_text_color(u->values[i], known ? usage_color(percent) : theme_text_muted(), 0);
         if (w->reset_minutes != USAGE_NO_RESET) {
-            format_reset(text, sizeof(text), w->reset_minutes);
+            char left[16];
+            countdown_format(left, sizeof(left), w->reset_minutes);
+            snprintf(text, sizeof(text), LV_SYMBOL_REFRESH " %s", left);
         } else {
             text[0] = '\0';
         }

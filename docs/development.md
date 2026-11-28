@@ -35,6 +35,13 @@ idf.py -p /dev/cu.usbmodemXXXX flash
 
 `monitor` は付けない。初めて DialDeck を書き込む前に、[純正ファームウェアのバックアップ](stock-firmware-backup.md)を取る。
 
+ESP-IDF に依らない純粋な関数は、ホストの C コンパイラでテストする。
+
+```sh
+cd firmware
+cc -Wall -Werror -I main -o /tmp/countdown_test tests/countdown_test.c main/countdown.c && /tmp/countdown_test
+```
+
 ## Mac アプリ
 
 ソースをビルドする。Xcode のプロジェクトは使わない。
@@ -62,7 +69,7 @@ cd mac
 
 | 変更 | ビルド・確認 |
 | --- | --- |
-| ファームウェアだけ | `cd firmware && idf.py build`。実機の動作確認には `flash` する |
+| ファームウェアだけ | `cd firmware && idf.py build`。実機の動作確認には `flash` する。`countdown.c` を変えたら下のホストテストも |
 | Mac アプリだけ | `cd mac && swift test && ./scripts/build-app.sh`。実機連携を確認する場合は `--install` する |
 | GATT のバイト列 | ファームウェアと Mac アプリの両方をビルドし、[config-protocol.md](config-protocol.md)も更新する |
 

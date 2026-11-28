@@ -88,6 +88,8 @@ flowchart LR
 
 ページは上から順に件数のページ（画面の題は Agents）、使用量を出す agent ごとのページ。使用量のページは、Settings の Usage で有効な agent の数だけある。上端（36 px）のタップは数えない。
 
+使用量の窓ごとに、リセットまでの残り時間を Orca と同じ形で出す。1 日以上は `3d 4h`、1 時間以上は `5h 12m`、1 時間未満は `12m`。端数が 0 の単位は省き（`3d`、`5h`）、切り捨てる。1 分未満とリセット後は `now`。Mac アプリの設定ウィンドウも同じ形。
+
 件数と使用量は Mac アプリが送る。ペアリング待ちのときは件数のページに `Pairing as host N` とホストの Bluetooth 設定からつなぐことを、ホストとつながっていないときは `Not connected` を、つながっていて Mac アプリから届かないときは `Waiting for the DialDeck app` を出し、使用量のページは出さない。ホストが 2 つ以上あるときは、ホストごとに `名前 Needs you / Working / Idle` を出し、読めなかったホストは `not answering` とする。Mac アプリが終了すると、2 分半ほどでこの表示に戻る（[config-protocol.md](config-protocol.md) の鮮度）。
 
 ### Deck

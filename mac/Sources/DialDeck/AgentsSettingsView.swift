@@ -110,15 +110,7 @@ struct AgentsSettingsView: View {
     private func text(for window: UsageWindow) -> String {
         let percent = window.percent.map { "\($0)%" } ?? "--"
         guard let resetsAt = window.resetsAt else { return percent }
-        return "\(percent) · resets in \(duration(until: resetsAt))"
-    }
-
-    /// "45m", "3h 20m", "57h" up to a week, then days: the same form as the device.
-    private func duration(until date: Date) -> String {
-        let minutes = max(0, Int(date.timeIntervalSinceNow / 60))
-        if minutes < 60 { return "\(minutes)m" }
-        if minutes < 10 * 60 { return "\(minutes / 60)h \(minutes % 60)m" }
-        if minutes <= 7 * 24 * 60 { return "\(minutes / 60)h" }
-        return "\(minutes / 1440)d"
+        let left = ResetCountdown.text(until: resetsAt)
+        return "\(percent) · " + (left == "now" ? "resets now" : "resets in \(left)")
     }
 }

@@ -51,6 +51,7 @@ ESP-IDF v6.1。アプリは `firmware/main`。画面は `screen_def_t`（`screen
 | `agents_screen.c` | Agents 画面（起動時）。ノブ、縦スワイプ、タップでページを送る（最後の次は最初）。1 ページ目は agent の状態別の件数、2 ページ目以降は agent ごとの使用量 |
 | `summary.c` | Mac から受け取った、ホストごとの agent の状態別の件数 |
 | `usage.c` | Mac から受け取った、有効な agent のプランの使用量 |
+| `countdown.c` | 使用量の窓がリセットされるまでの残り時間の表記。Orca と同じ `3d 4h` の形。ホストでテストする（`firmware/tests/`） |
 | `battery.c` | 電池残量と、低残量（10% 以下）の判定。外部から給電中は CPU を最大周波数に保ち、USB を動かし続ける（Light Sleep にも入らない） |
 | `board.h` | ピン |
 | `fonts/` | 日本語フォント。`font_ja_16.c` は `firmware/tools/make-font.sh` の生成物 |
@@ -63,7 +64,7 @@ Swift Package。macOS 14、Swift ツール 6.0、言語モード 5。Xcode の�
 
 | ターゲット | 役割 |
 | --- | --- |
-| `DialDeckKit` | GATT、ファームと同じバイト列、Orca との連携（`OrcaBridge.swift`）、プランの使用量の取得（`UsageMonitor.swift`） |
+| `DialDeckKit` | GATT、ファームと同じバイト列、Orca との連携（`OrcaBridge.swift`）、プランの使用量の取得（`UsageMonitor.swift`）、リセットまでの残り時間の表記（`ResetCountdown.swift`） |
 | `DialDeck` | SwiftUI のメニューバー常駐アプリと設定ウィンドウ。サイドバーは Agents、Deck、Touchpad（デバイスの並びと同じ順） |
 
 入口は `mac/Sources/DialDeck/DialDeckApp.swift`。メニューは `MenuContent.swift` で、接続、Orca、使用量の状態と、設定ウィンドウ、ログイン時の起動、終了を置く。ウィンドウを閉じても agent の件数と使用量は送り続ける。ボタンの編集は `DeckEditorView.swift`、タッチパッドと明るさは `TouchpadSettingsView.swift`。ホストごとの件数と、使用量を出す agent（Claude、Codex、Cursor）の切り替えは `AgentsSettingsView.swift`（Agents ページ）。初回のセットアップの手順（Get Started）は `SetupGuide.swift` で、Agents ページの先頭に出す。
