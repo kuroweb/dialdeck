@@ -66,9 +66,14 @@ public final class OrcaBridge: ObservableObject {
         guard !listingServers else { return }
         listingServers = true
         Task.detached {
-            let servers = (try? Self.fetchServers()) ?? []
+            let fetched = try? Self.fetchServers()
             await MainActor.run {
                 self.listingServers = false
+                // A failed listing says nothing about which servers are saved; keep the last ones.
+                guard let servers = fetched else {
+                    self.hostsByKey.keys.filter { $0 != Self.localKey }.forEach { self.pollHost($0) }
+                    return
+                }
                 let ids = Set(servers.map(\.id))
                 for key in self.hostsByKey.keys where key != Self.localKey && !ids.contains(key) {
                     self.hostsByKey[key] = nil
