@@ -41,9 +41,19 @@ CST816 のタッチドライバは、INT ピン（GPIO7）のために GPIO の 
 
 残量の % は、参照元の v2.2.12 が実機の放電で得た 7 点の電圧表（3.20 V = 0%、4.10 V = 100%）で換算する（`firmware/main/battery.c`）。この個体で使い切るまで測った曲線ではない。2.860 V でも動作したが、表では 0% と表示する。
 
+残量が 10% 以下（表では約 3.3 V）になると、ステータスバーの電池と設定画面の Level を赤で出す（`BATTERY_LOW_PERCENT`）。10% から止まるまでの時間は測っていない。
+
 設定画面の Battery に残量、ADC の測定電圧、給電状態を表示する。USB 接続中の電圧は充電 IC の出力なので、残量は `--` と表示する。残量表示と実際の稼働時間を照合する場合は、USB を抜いた状態で電圧と % を記録する。
 
-Display の Sleep after は Never、15 秒、30 秒、1 分、2 分、5 分、10 分、15 分、30 分から選ぶ（既定 30 秒）。設定時間が経過するとバックライトと液晶を休止し、自動 Light Sleep を許可する。タッチ（GPIO7）とノブ（GPIO1、GPIO2）で復帰する。GPIO wake は割り込み方式を LOW level に変えるため、スリープ直前に設定し、復帰時にタッチの falling edge とノブの any edge に戻す。ESP-IDF v6.1 の FreeRTOS は自動 Light Sleep のため、単一コア・1 kHz の tickless idle にする。BLE モデムスリープと自動 Light Sleep を有効にし、BLE 接続を維持する構成にしている。画面オフ中の入力処理は 100 ms 間隔、ADC 測定は 10 秒間隔。実機での復帰、BLE 接続、消費電流、一晩の残量変化はまだ測定していない。
+Display の Sleep after は Never、15 秒、30 秒、1 分、2 分、5 分、10 分、15 分、30 分から選ぶ（既定 30 秒）。設定時間が経過するとバックライトと液晶を休止し、自動 Light Sleep を許可する。タッチ（GPIO7）とノブ（GPIO1、GPIO2）で復帰する。GPIO wake は割り込み方式を LOW level に変えるため、スリープ直前に設定し、復帰時にタッチの falling edge とノブの any edge に戻す。ESP-IDF v6.1 の FreeRTOS は自動 Light Sleep のため、単一コア・1 kHz の tickless idle にする。BLE モデムスリープと自動 Light Sleep を有効にし、BLE 接続を維持する構成にしている。画面オフ中の入力処理は 100 ms 間隔、ADC 測定は 10 秒間隔。消費電流と一晩の残量変化はまだ測定していない。
+
+## BLE の接続パラメータ
+
+Mac（macOS の bluetoothd）は、つないだ直後に 30 ms、その後 15 ms・latency 0・supervision timeout 720 ms にする。
+
+液晶が休止している間は、デバイスから interval 15〜30 ms・latency 16・timeout 5 s を求め、復帰したら Mac が決めた値（interval 固定・latency 0・元の timeout）を求め直す（`firmware/main/ble_hid.c`）。値は Apple のアクセサリの指針（latency 30 以下、interval × (latency + 1) が 2 s 以下、timeout がその 3 倍超かつ 2〜6 s）に収めた。USB をつないだ実機で、Mac が休止中に 15 ms・latency 16、復帰後に 15 ms・latency 0 を受け入れ、接続が切れないことを、デバイスのログと bluetoothd のログで確かめた。キー入力は latency があっても次の接続イベントで送られる。どれだけ電流が減るかは測っていない。
+
+Mac は CONNECT より先に暗号化を済ませる。CONNECT で暗号化を求め直すと、30 秒後に `encryption status=13`（タイムアウト）が出ていたので、暗号化済みのときは求めない。
 
 ## BLE HID
 

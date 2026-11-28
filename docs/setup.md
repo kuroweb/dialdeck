@@ -114,7 +114,9 @@ cp -R mac/dist/DialDeck.app /Applications/
 
 1. `/Applications/DialDeck.app` を開く。Dock には出ず、メニューバーにダイヤルのアイコンが出る。設定はメニューの Settings… で開く。ログインのたびに起動するなら、メニューの Launch at Login を入れる
 2. Bluetooth の利用を求めるダイアログで許可する。ビルドし直すと署名が変わるので、もう一度聞かれることがある。拒否したときはメニューに `Bluetooth not allowed for DialDeck` と出る。システム設定 → プライバシーとセキュリティ → Bluetooth で許可する
-3. DialDeck を Mac とペアリングしておく（システム設定 → Bluetooth）。アプリはペアリング済みで接続中の DialDeck を使い、自分では探さない
+3. DialDeck を Mac とペアリングしておく（システム設定 → Bluetooth）。アプリはペアリング済みで接続中の DialDeck を使い、自分では探さない。初めて起動したデバイスはホスト 1 としてペアリングを待ち、Agents 画面に `Pairing as host 1` と出す
+
+起動して 8 秒たっても、Bluetooth の許可、デバイスの接続、Orca の応答のどれかが無ければ、設定ウィンドウを 1 回だけ自動で開く。Agents ページの先頭の Get Started に、残っている手順と、システム設定を開くボタンを出す。全部そろうと Get Started は消える。
 
 設定ウィンドウやメニューに `Not connected` と出たままなら、ファームの GATT サービスが変わって Mac が古い構成を覚えている可能性がある。システム設定 → Bluetooth で DialDeck を削除し、ペアリングし直す。
 
