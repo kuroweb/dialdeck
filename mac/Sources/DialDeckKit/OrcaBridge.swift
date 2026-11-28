@@ -40,6 +40,9 @@ public final class OrcaBridge: ObservableObject {
     /// no window open past the 150 seconds after which the device drops the values.
     private var resendActivity: NSObjectProtocol?
     private var listingServers = false
+    private var lastServerList = Date.distantPast
+    /// Each CLI run costs about 0.15 s of CPU; the saved servers change far less often than counts.
+    private nonisolated static let serverListInterval: TimeInterval = 60
     private var hostsByKey: [String: Host] = [localKey: Host(name: "This Mac")]
 
     public init(link: DeviceLink) {
@@ -82,13 +85,18 @@ public final class OrcaBridge: ObservableObject {
         guard link.state == .ready || Date().timeIntervalSince(lastPoll) >= 30 else { return }
         lastPoll = Date()
         pollHost(Self.localKey)
-        listServers()
+        if Date().timeIntervalSince(lastServerList) >= Self.serverListInterval {
+            listServers()
+        } else {
+            hostsByKey.keys.filter { $0 != Self.localKey }.forEach { pollHost($0) }
+        }
     }
 
-    /// Saved paired servers come and go with Orca's settings, so list them on every poll.
+    /// Saved paired servers come and go with Orca's settings, so list them again every minute.
     private func listServers() {
         guard !listingServers else { return }
         listingServers = true
+        lastServerList = Date()
         Task.detached {
             let fetched = try? Self.fetchServers()
             await MainActor.run {
