@@ -74,3 +74,19 @@ struct MenuContent: View {
         launchAtLogin = SMAppService.mainApp.status == .enabled
     }
 }
+
+/// The menu bar icon, with the number of agents waiting for the user when there are any, so a
+/// glance at the menu bar says the same as the device's status bar.
+struct MenuBarLabel: View {
+    @ObservedObject var orca: OrcaBridge
+
+    var body: some View {
+        let needsYou = orca.hosts.filter(\.reachable).reduce(0) { $0 + $1[.needsYou] }
+        if needsYou > 0 {
+            Image(systemName: "dial.medium.fill")
+            Text("\(needsYou)")
+        } else {
+            Image(systemName: "dial.medium")
+        }
+    }
+}

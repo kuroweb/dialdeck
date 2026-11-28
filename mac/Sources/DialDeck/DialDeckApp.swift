@@ -21,8 +21,10 @@ struct DialDeckApp: App {
     }
 
     var body: some Scene {
-        MenuBarExtra("DialDeck", systemImage: "dial.medium") {
+        MenuBarExtra {
             MenuContent(link: link, orca: orca, usage: usage)
+        } label: {
+            MenuBarLabel(orca: orca)
         }
         Settings {
             RootView(link: link, orca: orca, usage: usage)
