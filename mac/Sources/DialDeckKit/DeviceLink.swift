@@ -34,6 +34,8 @@ public final class DeviceLink: NSObject, ObservableObject {
     @Published public private(set) var settings: DeviceSettings?
     /// False when macOS still has the device's services as they were before usage was added.
     @Published public private(set) var usageSupported = false
+    /// Why the device refused the last change from the editor; nil after one it accepted.
+    @Published public private(set) var writeError: String?
     /// False when the usage_sources characteristic is missing (re-pair in System Settings → Bluetooth).
     @Published public private(set) var usageSourcesSupported = false
 
@@ -151,6 +153,7 @@ public final class DeviceLink: NSObject, ObservableObject {
         usageSourcesSupported = false
         pendingWrites.removeAll()
         pendingSettings = nil
+        writeError = nil
         state = newState
     }
 }
@@ -272,10 +275,13 @@ extension DeviceLink: CBPeripheralDelegate {
                 }
                 return
             }
+            // A refused change leaves the link fine: say why, and read back what the device kept.
+            writeError = error.map { "The device refused the change: \($0.localizedDescription)" }
+            if error != nil {
+                reload()
+            }
             if characteristic.uuid == Self.settingsUUID {
-                if let error {
-                    fail(error.localizedDescription)
-                } else if let pendingSettings {
+                if error == nil, let pendingSettings {
                     settings = pendingSettings
                 }
                 pendingSettings = nil
@@ -283,9 +289,7 @@ extension DeviceLink: CBPeripheralDelegate {
             }
             guard !pendingWrites.isEmpty else { return }
             let (index, slot) = pendingWrites.removeFirst()
-            if let error {
-                fail(error.localizedDescription)
-            } else if index < slots.count {
+            if error == nil, index < slots.count {
                 slots[index] = slot
             }
         }

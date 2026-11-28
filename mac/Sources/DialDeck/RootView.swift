@@ -146,6 +146,13 @@ private struct ConnectionBar: View {
                 .foregroundStyle(color)
             Text(text)
                 .foregroundStyle(.secondary)
+            if let writeError = link.writeError {
+                Text(writeError)
+                    .foregroundStyle(.orange)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help(writeError)
+            }
             Spacer()
             Button("Reload") { link.reload() }
                 .controlSize(.small)
