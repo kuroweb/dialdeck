@@ -32,7 +32,13 @@ public struct DeckSlot: Equatable, Sendable {
 
     public var wire: Data {
         var bytes: [UInt8] = [modifiers, key, UInt8(consumer & 0xFF), UInt8(consumer >> 8)]
-        var labelBytes = Array(label.utf8.prefix(Self.maxLabelBytes))
+        // Cut on a character boundary so the device never gets half a UTF-8 sequence.
+        var labelBytes: [UInt8] = []
+        for character in label {
+            let encoded = Array(String(character).utf8)
+            if labelBytes.count + encoded.count > Self.maxLabelBytes { break }
+            labelBytes += encoded
+        }
         labelBytes += Array(repeating: 0, count: Self.labelLength - labelBytes.count)
         bytes += labelBytes
         return Data(bytes)

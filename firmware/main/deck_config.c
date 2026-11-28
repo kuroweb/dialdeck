@@ -42,9 +42,16 @@ void deck_config_load(void)
     }
     deck_slot_t stored[DECK_SLOT_COUNT];
     size_t len = sizeof(stored);
-    // A blob of another size comes from an older layout; keep the built-in assignments then.
+    // A blob of another size comes from an older layout; keep the built-in assignments then. A
+    // label without its NUL would run past the slot when drawn, so such a slot keeps its default.
     if (nvs_get_blob(nvs, NVS_KEY, stored, &len) == ESP_OK && len == sizeof(stored)) {
-        memcpy(s_slots, stored, sizeof(s_slots));
+        for (int i = 0; i < DECK_SLOT_COUNT; i++) {
+            if (memchr(stored[i].label, '\0', DECK_LABEL_LEN) != NULL) {
+                s_slots[i] = stored[i];
+            } else {
+                ESP_LOGW(TAG, "slot %d damaged; using the default", i);
+            }
+        }
     }
     nvs_close(nvs);
 }

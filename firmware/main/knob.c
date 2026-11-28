@@ -4,7 +4,7 @@
 
 #include "board.h"
 #include "driver/gpio.h"
-#include "esp_lvgl_port.h"
+#include "esp_err.h"
 #include "esp_rom_sys.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
@@ -31,8 +31,8 @@ typedef struct {
 } knob_event_t;
 
 static QueueHandle_t s_events;
-static atomic_int s_pending;   // detents not yet consumed by LVGL
-static atomic_int s_scroll;    // detents not yet sent as scroll
+static atomic_int s_scroll;    // detents not yet taken by knob_take_scroll
+static TaskHandle_t s_notify;
 
 static void knob_isr(void *arg)
 {
@@ -65,16 +65,17 @@ static void knob_event_task(void *arg)
         esp_rom_delay_us(KNOB_DEBOUNCE_US);
         if (gpio_get_level(pin->gpio) == 0) {
             atomic_store(&pin->pressed, true);
-            atomic_fetch_add(&s_pending, pin->dir);
             atomic_fetch_add(&s_scroll, pin->dir);
+            if (s_notify) {
+                xTaskNotifyGive(s_notify);
+            }
         }
     }
 }
 
-static void knob_read(lv_indev_t *indev, lv_indev_data_t *data)
+void knob_set_notify_task(TaskHandle_t task)
 {
-    data->enc_diff = atomic_exchange(&s_pending, 0);
-    data->state = LV_INDEV_STATE_RELEASED;
+    s_notify = task;
 }
 
 int knob_take_scroll(void)
@@ -97,7 +98,7 @@ void knob_set_sleep_wakeup(bool enabled)
     }
 }
 
-lv_indev_t *knob_init(void)
+void knob_init(void)
 {
     const gpio_config_t io = {
         .pin_bit_mask = (1ULL << BOARD_KNOB_LEFT) | (1ULL << BOARD_KNOB_RIGHT),
@@ -116,11 +117,4 @@ lv_indev_t *knob_init(void)
     }
     ESP_ERROR_CHECK(gpio_set_intr_type(BOARD_KNOB_LEFT, GPIO_INTR_ANYEDGE));
     ESP_ERROR_CHECK(gpio_set_intr_type(BOARD_KNOB_RIGHT, GPIO_INTR_ANYEDGE));
-
-    lvgl_port_lock(0);
-    lv_indev_t *indev = lv_indev_create();
-    lv_indev_set_type(indev, LV_INDEV_TYPE_ENCODER);
-    lv_indev_set_read_cb(indev, knob_read);
-    lvgl_port_unlock();
-    return indev;
 }

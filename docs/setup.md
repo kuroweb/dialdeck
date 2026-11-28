@@ -113,14 +113,16 @@ cp -R mac/dist/DialDeck.app /Applications/
 ### 初めて起動したとき
 
 1. `/Applications/DialDeck.app` を開く。Dock には出ず、メニューバーにダイヤルのアイコンが出る。設定はメニューの Settings… で開く。ログインのたびに起動するなら、メニューの Launch at Login を入れる
-2. Bluetooth の利用を求めるダイアログで許可する。ビルドし直すと署名が変わるので、もう一度聞かれることがある
-3. DialDeck を Mac とペアリングしておく（システム設定 → Bluetooth）。アプリはペアリング済みで接続中の DialDeck を使い、自分では探さない
+2. Bluetooth の利用を求めるダイアログで許可する。ビルドし直すと署名が変わるので、もう一度聞かれることがある。拒否したときはメニューに `Bluetooth not allowed for DialDeck` と出る。システム設定 → プライバシーとセキュリティ → Bluetooth で許可する
+3. DialDeck を Mac とペアリングしておく（システム設定 → Bluetooth）。アプリはペアリング済みで接続中の DialDeck を使い、自分では探さない。初めて起動したデバイスはホスト 1 としてペアリングを待ち、Agents 画面に `Pairing as host 1` と出す
+
+起動して 8 秒たっても、Bluetooth の許可、デバイスの接続、Orca の応答のどれかが無ければ、設定ウィンドウを 1 回だけ自動で開く。Agents ページの先頭の Get Started に、残っている手順と、システム設定を開くボタンを出す。全部そろうと Get Started は消える。
 
 設定ウィンドウやメニューに `Not connected` と出たままなら、ファームの GATT サービスが変わって Mac が古い構成を覚えている可能性がある。システム設定 → Bluetooth で DialDeck を削除し、ペアリングし直す。
 
-Agents の連携先に Orca を選ぶ場合は、Orca を起動する。CLI が見つからない場合は、Settings → General → Orca CLI で登録する。DialDeck は同じ Mac の Orca セッションを表示する。Orca のチャットで動く agent はターミナルを持たないので、一覧には出るが、デバイスからのフォーカスとキー送信は効かない。
+Agents 画面に agent の件数を出すには Orca を起動する。Mac アプリは Orca の CLI を、`/Applications` か `~/Applications` の Orca.app の中、`/usr/local/bin/orca` の順に探す。Orca.app を別の場所に置いたときは、Orca の Settings → General → Orca CLI で `/usr/local/bin` に登録する。DialDeck は同じ Mac の Orca と、Orca に保存した paired server（`orca environment list`）の agent を、`orca worktree ps --since 7d` と同じ範囲で状態別に数える。ホストが 2 つ以上あると、ホストごとの件数も出る。
 
-デバイス側では Settings → Usage → Agent host をタップすると herdr と Orca を切り替えられる。Mac とデバイスの選択は接続中に同期する。Agent host が見つからないという警告が Mac に出た場合は、DialDeck のファームウェアを更新し、Bluetooth でペアリングし直す。
+Mac に `The firmware speaks protocol` と出た場合は、ファームとアプリの版が合っていない。両方を同じコミットのものにする。
 
 ### Cursor の使用量を出す
 

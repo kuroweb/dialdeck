@@ -29,6 +29,10 @@ void ble_hid_select_host(int slot);
 // Forget the host in `slot`, if any, and wait for a new host to pair into it.
 void ble_hid_pair_host(int slot);
 
+// Tell the link whether the panel sleeps. While it does, the device asks the host for a link that
+// lets it skip connection events, to save power; awake, for what the host chose before.
+void ble_hid_set_idle(bool idle);
+
 #define BLE_HID_BUTTON_LEFT   0x01
 #define BLE_HID_BUTTON_RIGHT  0x02
 

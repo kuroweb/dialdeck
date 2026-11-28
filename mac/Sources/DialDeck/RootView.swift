@@ -2,15 +2,16 @@ import DialDeckKit
 import SwiftUI
 
 private enum SettingsPage: String, CaseIterable, Identifiable {
+    // The device's order, left to right; its Settings screen has no page here.
     case agents = "Agents"
-    case touchpad = "Touchpad"
     case deck = "Deck"
+    case touchpad = "Touchpad"
 
     var id: Self { self }
 
     var symbol: String {
         switch self {
-        case .agents: "terminal"
+        case .agents: "person.2"
         case .touchpad: "hand.point.up.left"
         case .deck: "circle.grid.cross"
         }
@@ -20,9 +21,7 @@ private enum SettingsPage: String, CaseIterable, Identifiable {
 /// The settings window: select a device page in the sidebar and edit it on the right.
 struct RootView: View {
     @ObservedObject var link: DeviceLink
-    @ObservedObject var herdr: HerdrBridge
     @ObservedObject var orca: OrcaBridge
-    @ObservedObject var agentSource: AgentSourceController
     @ObservedObject var usage: UsageMonitor
     @State private var selection: SettingsPage = .agents
     @FocusState private var focusedPage: SettingsPage?
@@ -39,8 +38,7 @@ struct RootView: View {
                     Group {
                         switch selection {
                         case .agents:
-                            AgentsSettingsView(link: link, herdr: herdr, orca: orca,
-                                               agentSource: agentSource, usage: usage)
+                            AgentsSettingsView(link: link, orca: orca, usage: usage)
                         case .touchpad:
                             deviceContent { TouchpadSettingsView(link: link) }
                         case .deck:
@@ -113,7 +111,8 @@ struct RootView: View {
 
     private func hint(for state: DeviceLink.State) -> String {
         switch state {
-        case .bluetoothOff: "Bluetooth is off or not allowed for DialDeck."
+        case .bluetoothOff: "Bluetooth is off."
+        case .bluetoothDenied: "DialDeck may not use Bluetooth.\nAllow it in System Settings → Privacy & Security → Bluetooth."
         case .searching: "DialDeck is not connected.\nPair it in System Settings → Bluetooth."
         case .connecting: "Connecting…"
         case .ready: "Reading the device…"
@@ -138,6 +137,7 @@ private struct ConnectionBar: View {
         case .connecting: ("Connecting", .orange)
         case .searching: ("Not connected", .secondary)
         case .bluetoothOff: ("Bluetooth off", .red)
+        case .bluetoothDenied: ("Bluetooth not allowed", .red)
         case .failed: ("Error", .red)
         }
         HStack {
@@ -146,6 +146,13 @@ private struct ConnectionBar: View {
                 .foregroundStyle(color)
             Text(text)
                 .foregroundStyle(.secondary)
+            if let writeError = link.writeError {
+                Text(writeError)
+                    .foregroundStyle(.orange)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help(writeError)
+            }
             Spacer()
             Button("Reload") { link.reload() }
                 .controlSize(.small)

@@ -3,7 +3,7 @@
 #include "lvgl.h"
 
 // Phone-style status bar at the top of a screen: Bluetooth (with the active host), battery, and
-// the most urgent agent status. Every screen gets one; all are refreshed together.
+// how many Orca agents need the user or are working. Every screen gets one; all are refreshed together.
 void status_bar_create(lv_obj_t *scr);
 
 // Call with the LVGL lock held.

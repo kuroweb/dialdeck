@@ -17,13 +17,15 @@ CONFIG_FREERTOS_IDLE_TIME_BEFORE_SLEEP=3
 # HID init parses the report map on the main task.
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 
-# Console over the built-in USB Serial/JTAG
+# Console over the built-in USB Serial/JTAG. Its PHY needs the PLL, which Light Sleep and DFS turn
+# off once the host's frames stop, so battery.c keeps the PLL on external power (see hardware-notes).
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 
 # LVGL
 CONFIG_LV_FONT_MONTSERRAT_14=y
 CONFIG_LV_FONT_MONTSERRAT_20=y
 CONFIG_LV_FONT_MONTSERRAT_28=y
+CONFIG_LV_FONT_MONTSERRAT_40=y
 CONFIG_LV_DEF_REFR_PERIOD=16
 
 # BLE only (NimBLE peripheral). Wi-Fi is never initialized.
@@ -47,5 +49,8 @@ CONFIG_BT_NIMBLE_HID_SERVICE=y
 # Mouse, keyboard and consumer input reports.
 CONFIG_BT_NIMBLE_SVC_HID_MAX_RPTS=4
 CONFIG_BT_NIMBLE_SVC_GAP_DEVICE_NAME="DialDeck"
+# NimBLE logs every GAP procedure at INFO, several lines per panel sleep and wake; ble_hid.c logs
+# what matters.
+CONFIG_BT_NIMBLE_LOG_LEVEL_WARNING=y
 # Keep internal RAM for the LVGL draw buffers.
 CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y

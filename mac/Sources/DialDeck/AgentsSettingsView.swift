@@ -1,105 +1,51 @@
 import DialDeckKit
 import SwiftUI
 
-/// Settings of the device's Agents screen: which host supplies its agents, and which agent's
-/// plan usage its middle shows.
+/// What the device's Agents screen shows: how many Orca agents each host has in each state, and the
+/// plan usage of the enabled agents.
 struct AgentsSettingsView: View {
     @ObservedObject var link: DeviceLink
-    @ObservedObject var herdr: HerdrBridge
     @ObservedObject var orca: OrcaBridge
-    @ObservedObject var agentSource: AgentSourceController
     @ObservedObject var usage: UsageMonitor
 
     var body: some View {
         Form {
-            Section("Agents") {
-                Picker("Source", selection: Binding(
-                    get: { agentSource.source },
-                    set: { agentSource.select($0) }
-                )) {
-                    ForEach(AgentSourceController.Source.allCases) { source in
-                        Text(source.name).tag(source)
-                    }
-                }
-                .disabled(link.state != .ready || (link.agentHostSupported && !link.agentHostLoaded))
+            SetupGuideSection(link: link, orca: orca)
 
-                if link.state != .ready {
-                    Text("Connect DialDeck to change the shared agent host.")
-                        .font(.caption)
+            Section {
+                switch orca.state {
+                case .starting:
+                    Text("Looking for Orca…")
                         .foregroundStyle(.secondary)
-                }
-
-                if link.state == .ready, !link.agentHostSupported {
-                    Label("The device source setting will not sync. Update its firmware, then remove DialDeck in System Settings → Bluetooth and pair again.",
-                          systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange)
-                }
-
-                LabeledContent("Agents") {
-                    switch agentSource.source {
-                    case .herdr:
-                        switch herdr.state {
-                        case .starting:
-                            Text("Looking for herdr…")
-                        case .running(let agents):
-                            Text("\(agents) sent to the device")
-                        case .unavailable(let message):
-                            Label(message, systemImage: "exclamationmark.triangle")
-                                .foregroundStyle(.orange)
-                        }
-                    case .orca:
-                        switch orca.state {
-                        case .starting:
-                            Text("Looking for Orca…")
-                        case .running(let agents):
-                            Text("\(agents) sent to the device")
-                        case .unavailable(let message):
-                            Label(message, systemImage: "exclamationmark.triangle")
-                                .foregroundStyle(.orange)
+                case .running, .unavailable:
+                    ForEach(orca.hosts) { host in
+                        LabeledContent(host.name) {
+                            if host.reachable {
+                                Text(counts(host)).monospacedDigit()
+                            } else {
+                                Label("Not answering", systemImage: "exclamationmark.triangle")
+                                    .foregroundStyle(.orange)
+                            }
                         }
                     }
                 }
-            }
-
-            Section {
-                ForEach(UsageProvider.configurable) { agent in
-                    Toggle(agent.name, isOn: enabledBinding(agent))
-                }
-            } header: {
-                Text("Usage sources")
-            } footer: {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Turn off agents that are not installed on this Mac. The device Settings → Usage screen uses the same list when connected.")
-                    if link.state == .ready, !link.usageSourcesSupported {
-                        Label("Usage toggles on the device will not sync. Remove DialDeck in System Settings → Bluetooth and pair again.",
-                              systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.orange)
-                    }
-                }
-                .foregroundStyle(.secondary)
-            }
-
-            Section {
-                Picker("Show usage of", selection: $usage.provider) {
-                    ForEach(usage.selectableProviders) { Text($0.name).tag($0) }
-                }
-                switch usage.state {
-                case .off:
-                    if usage.provider == .off {
-                        EmptyView()
-                    } else {
-                        Label("Reading usage…", systemImage: "ellipsis")
-                            .foregroundStyle(.secondary)
-                    }
-                case .running(let windows):
-                    rows(windows)
-                case .stale(let windows, let message):
-                    rows(windows)
-                    Label("Showing the last values: \(message)", systemImage: "clock.arrow.circlepath")
-                        .foregroundStyle(.secondary)
-                case .unavailable(let message):
+                if case .unavailable(let message) = orca.state {
                     Label(message, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange)
+                }
+            } header: {
+                Text("Agents")
+            } footer: {
+                Text("Orca agents in workspaces active in the last 7 days, on this Mac and every saved paired server. Needs you is blocked or waiting; idle is done, open at its prompt.")
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                ForEach(UsageProvider.allCases) { provider in
+                    Toggle(provider.name, isOn: enabledBinding(provider))
+                    if usage.isProviderEnabled(provider) {
+                        status(of: provider)
+                    }
                 }
                 if link.state == .ready, !link.usageSupported {
                     Label("The device did not offer usage. Remove DialDeck in System Settings → Bluetooth and pair it again.",
@@ -109,27 +55,46 @@ struct AgentsSettingsView: View {
             } header: {
                 Text("Usage")
             } footer: {
-                Text(usageFooter)
-                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Each enabled agent gets a page on the device's Agents screen; turn the knob, swipe up or tap to reach it. Turn off agents that are not installed on this Mac. The Usage switches in the device's Settings use the same list when connected. Claude and Cursor are read every five minutes, Codex every minute from local session logs.")
+                    if link.state == .ready, !link.usageSourcesSupported {
+                        Label("Usage toggles on the device will not sync. Remove DialDeck in System Settings → Bluetooth and pair again.",
+                              systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.orange)
+                    }
+                }
+                .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
     }
 
-    private func enabledBinding(_ agent: UsageProvider) -> Binding<Bool> {
+    private func counts(_ host: HostSummary) -> String {
+        "\(host[.needsYou]) needs you · \(host[.working]) working · \(host[.idle]) idle"
+    }
+
+    private func enabledBinding(_ provider: UsageProvider) -> Binding<Bool> {
         Binding(
-            get: { usage.isProviderEnabled(agent) },
-            set: { usage.setProviderEnabled(agent, enabled: $0) }
+            get: { usage.isProviderEnabled(provider) },
+            set: { usage.setProviderEnabled(provider, enabled: $0) }
         )
     }
 
-    private var usageFooter: String {
-        let onDevice = "Shown in the middle of the Agents screen. Tap the center on the device to switch provider."
-        switch usage.provider {
-        case .off: return onDevice
-        case .claude: return "\(onDevice) Claude is read every five minutes with Claude Code's sign-in from the login keychain."
-        case .codex: return "\(onDevice) Codex is read every minute from local session logs."
-        case .cursor: return "\(onDevice) Cursor is read every five minutes."
+    @ViewBuilder
+    private func status(of provider: UsageProvider) -> some View {
+        switch usage.state(of: provider) {
+        case .reading:
+            Label("Reading usage…", systemImage: "ellipsis")
+                .foregroundStyle(.secondary)
+        case .running(let windows):
+            rows(windows)
+        case .stale(let windows, let message):
+            rows(windows)
+            Label("Showing the last values: \(message)", systemImage: "clock.arrow.circlepath")
+                .foregroundStyle(.secondary)
+        case .unavailable(let message):
+            Label(message, systemImage: "exclamationmark.triangle")
+                .foregroundStyle(.orange)
         }
     }
 
@@ -138,6 +103,7 @@ struct AgentsSettingsView: View {
             LabeledContent(window.label) {
                 Text(text(for: window)).monospacedDigit()
             }
+            .padding(.leading, 16)
         }
     }
 

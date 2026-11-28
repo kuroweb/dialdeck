@@ -40,6 +40,7 @@ static atomic_bool s_panel_sleeping;
 static atomic_bool s_wake_requested;
 static bool s_consume_wake_touch;
 static esp_pm_lock_handle_t s_awake_lock;
+static TaskHandle_t s_wake_task;
 static esp_lcd_panel_io_handle_t s_panel_io;
 static esp_lcd_panel_handle_t s_panel;
 
@@ -120,11 +121,19 @@ void display_set_sleep_timeout(int seconds)
     display_note_activity();
 }
 
+void display_set_wake_task(TaskHandle_t task)
+{
+    s_wake_task = task;
+}
+
 void display_note_activity(void)
 {
     atomic_store(&s_last_activity_us, esp_timer_get_time());
     if (atomic_load(&s_panel_sleeping)) {
         atomic_store(&s_wake_requested, true);
+        if (s_wake_task) {
+            xTaskNotifyGive(s_wake_task);
+        }
     } else if (!atomic_load(&s_backlight_on)) {
         set_backlight(true);
     }
@@ -210,6 +219,11 @@ static void panel_init(esp_lcd_panel_io_handle_t *ret_io, esp_lcd_panel_handle_t
     ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(*ret_panel, true));
 }
 
+static uint32_t lvgl_tick_ms(void)
+{
+    return (uint32_t)(esp_timer_get_time() / 1000);
+}
+
 static esp_lcd_touch_handle_t touch_init(void)
 {
     const i2c_master_bus_config_t bus_config = {
@@ -243,8 +257,19 @@ lv_display_t *display_init(void)
     panel_init(&s_panel_io, &s_panel);
     esp_lcd_touch_handle_t touch = touch_init();
 
-    const lvgl_port_cfg_t port_cfg = ESP_LVGL_PORT_INIT_CONFIG();
+    lvgl_port_cfg_t port_cfg = ESP_LVGL_PORT_INIT_CONFIG();
+    // With the panel asleep LVGL has no timer to run (ui_set_idle), and a touch wakes its task, so
+    // there is no need to look every 500 ms.
+    port_cfg.task_max_sleep_ms = 10000;
     ESP_ERROR_CHECK(lvgl_port_init(&port_cfg));
+    // LVGL reads the time from esp_timer instead of counting the port's 5 ms periodic tick, which
+    // would wake the chip from Light Sleep 200 times a second. lvgl_port_stop() stops that tick
+    // but also turns LVGL's timers off, so they go straight back on.
+    lvgl_port_lock(0);
+    lv_tick_set_cb(lvgl_tick_ms);
+    ESP_ERROR_CHECK(lvgl_port_stop());
+    lv_timer_enable(true);
+    lvgl_port_unlock();
 
     // Draw buffers in internal RAM: PSRAM buffers are too slow for this QSPI panel.
     const lvgl_port_display_cfg_t disp_cfg = {

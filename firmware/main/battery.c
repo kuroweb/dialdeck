@@ -8,6 +8,7 @@
 #include "esp_adc/adc_cali_scheme.h"
 #include "esp_adc/adc_oneshot.h"
 #include "esp_log.h"
+#include "esp_pm.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -39,6 +40,13 @@ static adc_oneshot_unit_handle_t s_adc;
 static adc_cali_handle_t s_cali;
 static adc_channel_t s_channel;
 static atomic_bool s_charging;
+// Held while on external power, where there is no battery to save. It keeps the CPU on the PLL,
+// which also keeps the chip out of Light Sleep. The USB Serial/JTAG PHY runs from that PLL, and
+// ESP-IDF stops counting the port as a PLL user as soon as the host's frames stop (Light Sleep, an
+// unplugged cable); from then on the PLL goes off whenever the CPU drops to the crystal, and the
+// host can no longer enumerate the port. Holding the PLL brings the port back when USB is plugged
+// in after the device slept on its battery.
+static esp_pm_lock_handle_t s_external_power_lock;
 static atomic_int s_percent = -1;
 static atomic_int s_voltage_mv = -1;
 
@@ -76,7 +84,7 @@ static int percent_for(int mv)
 static void battery_task(void *arg)
 {
     float smoothed = 0;
-    bool was_charging = false;
+    bool was_charging = true;   // battery_init() took the lock
     while (1) {
         const int pin_mv = read_pin_mv();
         if (pin_mv < 0) {
@@ -93,6 +101,10 @@ static void battery_task(void *arg)
             smoothed = mv;
         } else {
             smoothed += SMOOTHING * (mv - smoothed);
+        }
+        if (charging != was_charging) {
+            ESP_ERROR_CHECK(charging ? esp_pm_lock_acquire(s_external_power_lock)
+                                     : esp_pm_lock_release(s_external_power_lock));
         }
         was_charging = charging;
         atomic_store(&s_charging, charging);
@@ -124,6 +136,10 @@ void battery_init(void)
     };
     ESP_ERROR_CHECK(adc_cali_create_scheme_curve_fitting(&cali_cfg, &s_cali));
 
+    // Hold the PLL until the first reading says the device runs on its battery.
+    ESP_ERROR_CHECK(esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "external_power", &s_external_power_lock));
+    ESP_ERROR_CHECK(esp_pm_lock_acquire(s_external_power_lock));
+
     xTaskCreate(battery_task, "battery", 3072, NULL, 2, NULL);
 }
 
@@ -140,4 +156,10 @@ int battery_percent(void)
 int battery_voltage_mv(void)
 {
     return atomic_load(&s_voltage_mv);
+}
+
+bool battery_low(void)
+{
+    const int percent = battery_percent();
+    return !battery_charging() && percent >= 0 && percent <= BATTERY_LOW_PERCENT;
 }

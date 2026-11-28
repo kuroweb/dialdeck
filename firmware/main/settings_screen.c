@@ -1,8 +1,11 @@
-// Device settings grouped by function. Tap a value row to select it, then turn the knob to change it.
+// Device settings grouped by function: the groups in a column on the left, the rows of the chosen
+// group on the right. The knob steps through the groups; tap a value row to select it, then the knob
+// changes its value. Tapping the current group again lets go of the row.
 #include <stddef.h>
+#include <stdio.h>
+#include <string.h>
 
 #include "battery.h"
-#include "agent_host.h"
 #include "ble_hid.h"
 #include "display.h"
 #include "esp_lvgl_port.h"
@@ -24,7 +27,7 @@ typedef enum {
 } setting_group_t;
 
 static const char *const s_group_names[GROUP_COUNT] = {
-    "Agents", "Battery", "Bluetooth", "Display", "TrackPad",
+    "Usage", "Battery", "Bluetooth", "Display", "Touchpad",
 };
 
 typedef enum {
@@ -54,8 +57,6 @@ static const item_t s_items[] = {
 };
 #define ITEM_COUNT  (sizeof(s_items) / sizeof(s_items[0]))
 
-static const int s_sleep_timeout_values[] = { 0, 15, 30, 60, 120, 300, 600, 900, 1800 };
-
 static lv_obj_t *s_rows[ITEM_COUNT];
 static lv_obj_t *s_values[ITEM_COUNT];
 static lv_obj_t *s_bars[ITEM_COUNT];
@@ -70,7 +71,6 @@ static lv_obj_t *s_battery_voltage;
 static lv_obj_t *s_battery_power;
 static lv_obj_t *s_usage_rows[USAGE_SOURCE_COUNT];
 static lv_obj_t *s_usage_switches[USAGE_SOURCE_COUNT];
-static lv_obj_t *s_agent_host_value;
 static const char *const s_usage_names[USAGE_SOURCE_COUNT] = { "Claude", "Codex", "Cursor" };
 static int s_selected;
 static setting_group_t s_group;
@@ -84,8 +84,6 @@ static lv_obj_t *s_sidebar;
 
 static void refresh_usage_sources(void);
 static void on_usage_switch(lv_event_t *e);
-static void refresh_agent_host(void);
-static void on_agent_host_tap(lv_event_t *e);
 static void scroll_group_into_view(setting_group_t group);
 static bool group_uses_value_knob(void);
 
@@ -112,18 +110,6 @@ static void set_detail_selected(lv_obj_t *row, bool selected)
 static int32_t *item_value(const item_t *item)
 {
     return (int32_t *)((char *)settings() + item->offset);
-}
-
-static int sleep_timeout_index(void)
-{
-    const int timeout = settings_sleep_timeout();
-    const int count = sizeof(s_sleep_timeout_values) / sizeof(s_sleep_timeout_values[0]);
-    for (int i = 0; i < count; i++) {
-        if (s_sleep_timeout_values[i] == timeout) {
-            return i;
-        }
-    }
-    return 2;
 }
 
 static void render_value(int i)
@@ -157,7 +143,7 @@ static void render_value(int i)
         }
         break;
     }
-    lv_label_set_text(s_values[i], text);
+    widget_label_set_text(s_values[i], text);
     if (s_bars[i] != NULL) {
         lv_bar_set_value(s_bars[i], v, LV_ANIM_OFF);
     }
@@ -209,7 +195,6 @@ static void show_group(setting_group_t group)
         s_usage_rows[i] = NULL;
         s_usage_switches[i] = NULL;
     }
-    s_agent_host_value = NULL;
 
     for (int i = 0; i < GROUP_COUNT; i++) {
         lv_obj_set_style_border_width(s_group_rows[i], i == group ? 3 : 0, 0);
@@ -258,10 +243,6 @@ static void show_group(setting_group_t group)
         return;
     }
     if (group == GROUP_USAGE) {
-        lv_obj_t *host = widget_row(s_list, "Agent host", &s_agent_host_value,
-                                    on_agent_host_tap, LV_EVENT_SHORT_CLICKED, NULL);
-        style_detail_row(host, true);
-        refresh_agent_host();
         for (int i = 0; i < USAGE_SOURCE_COUNT; i++) {
             s_usage_rows[i] = widget_toggle_row(s_list, s_usage_names[i], &s_usage_switches[i],
                                                 on_usage_switch, (void *)(intptr_t)i);
@@ -341,7 +322,7 @@ static void refresh_hosts(void)
         } else if (ble_hid_host_paired(i)) {
             text = "Paired";
         }
-        lv_label_set_text(s_host_states[i], text);
+        widget_label_set_text(s_host_states[i], text);
         lv_obj_set_hidden(s_host_dots[i], i != active);
     }
 }
@@ -351,17 +332,21 @@ static void refresh_battery(void)
     const bool external = battery_charging();
     const int percent = battery_percent();
     const int mv = battery_voltage_mv();
+    char text[16];
     if (external || percent < 0) {
-        lv_label_set_text(s_battery_level, "--");
+        strlcpy(text, "--", sizeof(text));
     } else {
-        lv_label_set_text_fmt(s_battery_level, "%d%%", percent);
+        snprintf(text, sizeof(text), "%d%%", percent);
     }
+    widget_label_set_text(s_battery_level, text);
+    lv_obj_set_style_text_color(s_battery_level, battery_low() ? theme_danger() : theme_text(), 0);
     if (mv < 0) {
-        lv_label_set_text(s_battery_voltage, "--");
+        strlcpy(text, "--", sizeof(text));
     } else {
-        lv_label_set_text_fmt(s_battery_voltage, "%d.%03dV", mv / 1000, mv % 1000);
+        snprintf(text, sizeof(text), "%d.%03dV", mv / 1000, mv % 1000);
     }
-    lv_label_set_text(s_battery_power, mv < 0 ? "--" : external ? "External" : "Battery");
+    widget_label_set_text(s_battery_voltage, text);
+    widget_label_set_text(s_battery_power, mv < 0 ? "--" : external ? "External" : "Battery");
 }
 
 static void refresh_usage_sources(void)
@@ -374,24 +359,13 @@ static void refresh_usage_sources(void)
     }
 }
 
-static void refresh_agent_host(void)
-{
-    if (s_agent_host_value != NULL) {
-        lv_label_set_text(s_agent_host_value, agent_host_name());
-    }
-}
-
-static void on_agent_host_tap(lv_event_t *e)
-{
-    const agent_host_t next = agent_host_get() == AGENT_HOST_HERDR ? AGENT_HOST_ORCA : AGENT_HOST_HERDR;
-    agent_host_set((uint8_t)next);
-}
-
+// The whole row takes the tap (widget_toggle_row); the switch only shows the state.
 static void on_usage_switch(lv_event_t *e)
 {
     const int index = (int)(intptr_t)lv_event_get_user_data(e);
-    const bool on = widget_toggle_get(lv_event_get_target(e));
+    const bool on = !usage_sources_enabled(index);
     usage_sources_set_enabled(index, on);
+    widget_toggle_set(s_usage_switches[index], on);
     config_service_notify_usage_sources();
 }
 
@@ -423,14 +397,9 @@ static void knob(int detents)
     }
     const item_t *item = &s_items[s_selected];
     if (item->format == FMT_SLEEP_TIMEOUT) {
-        const int count = sizeof(s_sleep_timeout_values) / sizeof(s_sleep_timeout_values[0]);
-        int index = (sleep_timeout_index() + detents) % count;
-        if (index < 0) {
-            index += count;
-        }
-        const int seconds = s_sleep_timeout_values[index];
-        if (seconds != settings_sleep_timeout()) {
-            settings_set_sleep_timeout(seconds);
+        const int before = settings_sleep_timeout();
+        const int seconds = settings_step_sleep_timeout(detents);
+        if (seconds != before) {
             display_set_sleep_timeout(seconds);
             render_value(s_selected);
         }
@@ -462,14 +431,6 @@ static void on_usage_sources_change(void)
         lv_obj_scroll_to_y(s_list, scroll_y, LV_ANIM_OFF);
     }
     lvgl_port_unlock();
-}
-
-static void on_agent_host_change(void)
-{
-    lvgl_port_lock(0);
-    refresh_agent_host();
-    lvgl_port_unlock();
-    config_service_notify_agent_host();
 }
 
 static void on_settings_change(void)
@@ -507,7 +468,7 @@ static void create(lv_obj_t *scr)
     lv_obj_set_style_pad_row(s_sidebar, SIDEBAR_ROW_GAP, 0);
     lv_obj_set_flex_align(s_sidebar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_set_scroll_dir(s_sidebar, LV_DIR_VER);
-    lv_obj_clear_flag(s_sidebar, LV_OBJ_FLAG_SCROLL_ELASTIC);
+    lv_obj_set_scroll_elastic(s_sidebar, false);
     lv_obj_set_scrollbar_mode(s_sidebar, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_scrollable(s_sidebar, true);
     lv_obj_align(s_sidebar, LV_ALIGN_TOP_LEFT, 34, 100);
@@ -530,8 +491,8 @@ static void create(lv_obj_t *scr)
     lv_obj_set_height(s_list, DETAIL_VIEW_HEIGHT);
     lv_obj_set_style_pad_row(s_list, 0, 0);
     lv_obj_set_scroll_dir(s_list, LV_DIR_VER);
-    lv_obj_clear_flag(s_list, LV_OBJ_FLAG_SCROLL_ELASTIC);
-    lv_obj_add_flag(s_list, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_elastic(s_list, false);
+    lv_obj_set_scrollable(s_list, true);
     lv_obj_set_scrollbar_mode(s_list, LV_SCROLLBAR_MODE_OFF);
     lv_obj_align(s_list, LV_ALIGN_TOP_LEFT, 138, 121);
     s_group_title = lv_label_create(scr);
@@ -542,13 +503,19 @@ static void create(lv_obj_t *scr)
 
     settings_on_change(on_settings_change);
     usage_sources_on_change(on_usage_sources_change);
-    agent_host_on_change(on_agent_host_change);
+}
+
+// Swiping away lets go of the selected row, so coming back the knob steps the groups again.
+static void leave(void)
+{
+    select_row(-1);
 }
 
 const screen_def_t settings_screen = {
-    .name = "Settings",
-    .icon = LV_SYMBOL_SETTINGS,
     .create = create,
     .knob = knob,
     .tick = tick,
+    .leave = leave,
+    // The group column and the rows scroll on their own.
+    .owns_drag = true,
 };

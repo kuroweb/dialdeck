@@ -1,209 +1,242 @@
-// The agents screen is a ring of eight circles, one per agent, colored by status
-// and showing the start of the title; tapping one opens it. More than eight agents go on further
-// pages, turned by a vertical swipe or the knob. The center shows how much of the agent plan the
-// Mac app reports as used; tapping it switches to the next provider. The agent screen shows what a blocked agent is asking and sends Focus, Enter, Esc, and
-// up/down from the knob.
+// The Agents screen: pages stacked top to bottom in a loop, turned by the knob, a vertical swipe or
+// a tap, with a column of page dots on the right. The first page sums up the Orca agents of every host the Mac
+// app reads, by state; each following page shows one coding agent's plan usage. Both draw a gauge
+// open at the bottom, where the shell's screen dots sit.
 #include "agents_screen.h"
 
-#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
-#include "config_service.h"
+#include "ble_hid.h"
+#include "board.h"
 #include "esp_lvgl_port.h"
 #include "font_ja.h"
 #include "ring.h"
 #include "screen.h"
 #include "theme.h"
-#include "ui.h"
 #include "usage.h"
 #include "widgets.h"
 
-_Static_assert(AGENT_PAGE == RING_SLOTS, "a page fills the ring");
+#define PAGES          (1 + USAGE_PROVIDERS)
+#define GAUGE_SIZE     300
+#define GAUGE_WIDTH    12
+#define GAUGE_SWEEP    270   // degrees, clockwise from bottom left; the gap is at the bottom
+#define GAUGE_START    135   // LVGL measures from 3 o'clock
+#define SEGMENT_GAP    3     // degrees between the summary's segments
+#define HOST_ROWS      3
+#define FONT_NUMBER    (&lv_font_montserrat_40)
+#define PAGER_X        (-6)  // from the right edge, between the gauge and the rim
+#define TAP_EDGE       36    // the status bar and the screen dots: a tap there does nothing
 
-static agent_t s_agents[AGENT_MAX];      // copy drawn by the UI; agents.c owns the live list
-static int s_count;
-
-// Ring. Larger circles and a smaller center than ring.h, for more of each title.
-#define DOT_SIZE      88
-#define DOT_RADIUS    122
-#define CENTER_SIZE   140
-#define ARC_WIDTH     6
-
-static lv_obj_t *s_dots[RING_SLOTS];
-static lv_obj_t *s_empty;
+static lv_obj_t *s_pages[PAGES];
 static lv_obj_t *s_pager;
 static int s_page;
+static int s_page_count = 1;
+// What the last refresh showed, so the tick redraws only when it changes.
+static bool s_summary_known;
+static bool s_usage_known;
+static ble_hid_state_t s_state;
+static int s_host;
 
-// Center
-static lv_obj_t *s_arcs[USAGE_WINDOWS];
-static lv_obj_t *s_usage_name;
-static lv_obj_t *s_usage_values[USAGE_WINDOWS];   // "5h 20%"; the first one large
-static lv_obj_t *s_usage_resets[USAGE_WINDOWS];   // time until that window resets
+// Summary
+static lv_obj_t *s_segments[SUMMARY_STATES];
+static lv_obj_t *s_counts[SUMMARY_STATES];
+static lv_obj_t *s_count_names[SUMMARY_STATES];
+static lv_obj_t *s_host_rows[HOST_ROWS];
+static lv_obj_t *s_summary_note;
 
-// Agent
-static lv_obj_t *s_detail_status;
-static lv_obj_t *s_detail_title;
-static lv_obj_t *s_detail_text;
-static lv_obj_t *s_reply_row;
-static char s_detail_id[AGENT_ID_LEN];
+// Usage, per page
+typedef struct {
+    lv_obj_t *name;
+    lv_obj_t *arcs[USAGE_WINDOWS];
+    lv_obj_t *blocks[USAGE_WINDOWS];
+    lv_obj_t *labels[USAGE_WINDOWS];
+    lv_obj_t *values[USAGE_WINDOWS];
+    lv_obj_t *resets[USAGE_WINDOWS];
+} usage_page_t;
 
-lv_color_t agents_status_color(agent_status_t status)
+static usage_page_t s_usage[USAGE_PROVIDERS];
+
+lv_color_t agents_state_color(summary_state_t state)
 {
-    switch (status) {
-    case AGENT_BLOCKED: return theme_danger();
-    case AGENT_DONE: return theme_success();
-    case AGENT_WORKING: return theme_busy();
+    switch (state) {
+    case SUMMARY_NEEDS_YOU: return theme_danger();
+    case SUMMARY_WORKING: return theme_busy();
     default: return theme_text_muted();
     }
 }
 
-const char *agents_status_icon(agent_status_t status)
+const char *agents_state_icon(summary_state_t state)
 {
-    switch (status) {
-    case AGENT_BLOCKED: return LV_SYMBOL_WARNING;
-    case AGENT_DONE: return LV_SYMBOL_OK;
-    case AGENT_WORKING: return LV_SYMBOL_REFRESH;
+    switch (state) {
+    case SUMMARY_NEEDS_YOU: return LV_SYMBOL_WARNING;
+    case SUMMARY_WORKING: return LV_SYMBOL_REFRESH;
     default: return LV_SYMBOL_BULLET;
     }
 }
 
-static const char *status_name(agent_status_t status)
+static const char *state_name(summary_state_t state)
 {
-    static const char *const names[] = { "Blocked", "Done", "Working", "Idle", "Unknown" };
-    return names[status];
+    static const char *const names[] = { "Needs you", "Working", "Idle" };
+    return names[state];
 }
 
-// Label for text from the host: the Japanese font, clipped to `lines` lines.
-static lv_obj_t *host_text(lv_obj_t *parent, int width, int lines, lv_color_t color)
+static lv_obj_t *label(lv_obj_t *parent, const lv_font_t *font, lv_color_t color)
 {
-    lv_obj_t *label = lv_label_create(parent);
-    lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_size(label, width, lines * lv_font_get_line_height(font_ja()));
-    lv_obj_set_style_text_font(label, font_ja(), 0);
-    lv_obj_set_style_text_color(label, color, 0);
-    lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
-    return label;
+    lv_obj_t *l = lv_label_create(parent);
+    lv_obj_set_style_text_font(l, font, 0);
+    lv_obj_set_style_text_color(l, color, 0);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    return l;
 }
 
-static const agent_t *find(const char *id)
+// A transparent full-screen layer for one page. Not clickable, so swipes reach the screen.
+static lv_obj_t *page_create(lv_obj_t *scr)
 {
-    for (int i = 0; i < s_count; i++) {
-        if (strcmp(s_agents[i].id, id) == 0) {
-            return &s_agents[i];
+    lv_obj_t *page = lv_obj_create(scr);
+    lv_obj_remove_style_all(page);
+    lv_obj_set_size(page, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_clickable(page, false);
+    lv_obj_set_scrollable(page, false);
+    return page;
+}
+
+// `track` draws the full sweep dimmed behind the value; without it only the value shows.
+static lv_obj_t *gauge_create(lv_obj_t *parent, int size, bool track)
+{
+    lv_obj_t *arc = lv_arc_create(parent);
+    lv_obj_set_size(arc, size, size);
+    ring_place_center(arc);
+    lv_arc_set_rotation(arc, GAUGE_START);
+    lv_arc_set_bg_angles(arc, 0, GAUGE_SWEEP);
+    lv_arc_set_range(arc, 0, 100);
+    lv_arc_set_value(arc, 0);
+    lv_obj_remove_style(arc, NULL, LV_PART_KNOB);
+    lv_obj_set_clickable(arc, false);
+    lv_obj_set_style_arc_width(arc, GAUGE_WIDTH, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(arc, GAUGE_WIDTH, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(arc, theme_button_dim(), LV_PART_MAIN);
+    lv_obj_set_style_arc_opa(arc, track ? LV_OPA_COVER : LV_OPA_TRANSP, LV_PART_MAIN);
+    return arc;
+}
+
+// Summary page
+
+static void summary_create(lv_obj_t *page)
+{
+    gauge_create(page, GAUGE_SIZE, true);
+    for (int i = 0; i < SUMMARY_STATES; i++) {
+        // Segments draw only their indicator, placed by angle on top of the track.
+        s_segments[i] = gauge_create(page, GAUGE_SIZE, false);
+        lv_obj_set_style_arc_color(s_segments[i], agents_state_color(i), LV_PART_INDICATOR);
+        lv_obj_set_style_arc_rounded(s_segments[i], false, LV_PART_INDICATOR);
+    }
+
+    lv_obj_t *title = label(page, THEME_FONT_TITLE, theme_text());
+    lv_label_set_text(title, "Agents");
+    lv_obj_align(title, LV_ALIGN_CENTER, 0, RING_OFFSET_Y - 96);
+
+    for (int i = 0; i < SUMMARY_STATES; i++) {
+        const int x = (i - 1) * 92;
+        s_counts[i] = label(page, FONT_NUMBER, agents_state_color(i));
+        lv_obj_align(s_counts[i], LV_ALIGN_CENTER, x, RING_OFFSET_Y - 38);
+        s_count_names[i] = label(page, THEME_FONT_BODY, theme_text_muted());
+        lv_label_set_text(s_count_names[i], state_name(i));
+        lv_obj_align(s_count_names[i], LV_ALIGN_CENTER, x, RING_OFFSET_Y - 6);
+    }
+
+    for (int i = 0; i < HOST_ROWS; i++) {
+        s_host_rows[i] = label(page, font_ja(), theme_text_muted());
+        lv_label_set_long_mode(s_host_rows[i], LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_width(s_host_rows[i], 210);
+        lv_obj_align(s_host_rows[i], LV_ALIGN_CENTER, 0, RING_OFFSET_Y + 34 + i * 22);
+    }
+    s_summary_note = label(page, THEME_FONT_BODY, theme_text_muted());
+    lv_obj_align(s_summary_note, LV_ALIGN_CENTER, 0, RING_OFFSET_Y + 50);
+}
+
+// One segment per state with agents, sized by its share and drawn in its color.
+static void place_segments(const int totals[SUMMARY_STATES], int all)
+{
+    int used = 0;
+    for (int i = 0; i < SUMMARY_STATES; i++) {
+        used += totals[i] > 0;
+    }
+    const int gap = used > 1 ? SEGMENT_GAP : 0;
+    const int room = GAUGE_SWEEP - (used > 1 ? (used - 1) * gap : 0);
+    int before = 0;   // agents in the segments already placed
+    int placed = 0;
+    for (int i = 0; i < SUMMARY_STATES; i++) {
+        lv_obj_set_hidden(s_segments[i], totals[i] == 0);
+        if (totals[i] == 0) {
+            continue;
         }
-    }
-    return NULL;
-}
-
-// Agent screen
-
-static void refresh_agent(void)
-{
-    const agent_t *agent = find(s_detail_id);
-    if (agent == NULL) {
-        lv_label_set_text(s_detail_status, "Gone");
-        lv_obj_set_style_text_color(s_detail_status, theme_text_muted(), 0);
-        lv_obj_set_hidden(s_reply_row, true);
-        return;
-    }
-    lv_label_set_text(s_detail_status, status_name(agent->status));
-    lv_obj_set_style_text_color(s_detail_status, agents_status_color(agent->status), 0);
-    lv_label_set_text(s_detail_title, agent->title);
-    lv_label_set_text(s_detail_text, agent->detail);
-    lv_obj_set_hidden(s_reply_row, agent->status != AGENT_BLOCKED);
-}
-
-static void send(agent_action_t action)
-{
-    if (s_detail_id[0]) {
-        config_service_send_action(action, s_detail_id);
+        const int start = room * before / all + placed * gap;
+        before += totals[i];
+        const int end = room * before / all + placed * gap;
+        placed++;
+        lv_arc_set_angles(s_segments[i], start, end);
     }
 }
 
-static void on_action(lv_event_t *e)
+static void refresh_summary(void)
 {
-    send((agent_action_t)(intptr_t)lv_event_get_user_data(e));
-}
-
-static void on_back(lv_event_t *e)
-{
-    s_detail_id[0] = '\0';
-    ui_show(UI_SCREEN_AGENTS);
-}
-
-static void agent_create(lv_obj_t *scr)
-{
-    s_detail_status = widget_title(scr, "");
-
-    s_detail_title = host_text(scr, 280, 2, theme_text());
-    lv_obj_align(s_detail_title, LV_ALIGN_TOP_MID, 0, THEME_TITLE_Y + 28);
-
-    s_detail_text = host_text(scr, 320, 4, theme_text_muted());
-    lv_obj_align(s_detail_text, LV_ALIGN_TOP_MID, 0, THEME_TITLE_Y + 74);
-
-    s_reply_row = widget_button_row(scr, 54);
-    widget_button(s_reply_row, "Esc", false, on_action, (void *)(intptr_t)AGENT_ACTION_ESC);
-    widget_button(s_reply_row, "Enter", true, on_action, (void *)(intptr_t)AGENT_ACTION_ENTER);
-
-    lv_obj_t *nav = widget_button_row(scr, 104);
-    widget_button(nav, LV_SYMBOL_LEFT " Back", false, on_back, NULL);
-    widget_button(nav, "Focus", false, on_action, (void *)(intptr_t)AGENT_ACTION_FOCUS);
-}
-
-static void agent_knob(int detents)
-{
-    // Up/down only mean something while the agent shows choices.
-    const agent_t *agent = find(s_detail_id);
-    if (agent == NULL || agent->status != AGENT_BLOCKED) {
-        return;
+    summary_t summary;
+    const bool known = summary_get(&summary);
+    s_summary_known = known;
+    s_state = ble_hid_state();
+    s_host = ble_hid_host();
+    int totals[SUMMARY_STATES];
+    int all = 0;
+    char text[64];
+    for (int i = 0; i < SUMMARY_STATES; i++) {
+        totals[i] = summary_total(&summary, i);
+        all += totals[i];
+        if (known) {
+            snprintf(text, sizeof(text), "%d", totals[i]);
+        } else {
+            strlcpy(text, "-", sizeof(text));
+        }
+        lv_label_set_text(s_counts[i], text);
+        // A zero is not worth the state's color.
+        lv_obj_set_style_text_color(s_counts[i], totals[i] > 0 ? agents_state_color(i) : theme_button(), 0);
     }
-    const agent_action_t action = detents > 0 ? AGENT_ACTION_DOWN : AGENT_ACTION_UP;
-    for (int n = detents > 0 ? detents : -detents; n > 0; n--) {
-        send(action);
-    }
-}
+    place_segments(totals, all);
 
-const screen_def_t agent_screen = {
-    .create = agent_create,
-    .knob = agent_knob,
-};
-
-// Agents screen (ring)
-
-static int page_count(void)
-{
-    return s_count > 0 ? (s_count + AGENT_PAGE - 1) / AGENT_PAGE : 1;
-}
-
-static void refresh_ring(void)
-{
-    if (s_page >= page_count()) {
-        s_page = page_count() - 1;
-    }
-    const int first = s_page * AGENT_PAGE;
-    for (int i = 0; i < RING_SLOTS; i++) {
-        const bool used = first + i < s_count;
-        lv_obj_set_hidden(s_dots[i], !used);
+    // One row per host: its name, then its agents by state. A host that did not answer says so.
+    const bool several = summary.host_count > 1;
+    for (int i = 0; i < HOST_ROWS; i++) {
+        const bool used = several && i < summary.host_count;
+        lv_obj_set_hidden(s_host_rows[i], !used);
         if (!used) {
             continue;
         }
-        const agent_t *agent = &s_agents[first + i];
-        lv_label_set_text(lv_obj_get_child(s_dots[i], 0), agent->title);
-        lv_obj_set_style_bg_color(s_dots[i], agents_status_color(agent->status), 0);
+        const summary_host_t *host = &summary.hosts[i];
+        if (!host->reachable) {
+            snprintf(text, sizeof(text), "%s  not answering", host->name);
+            lv_obj_set_style_text_color(s_host_rows[i], theme_warning(), 0);
+        } else {
+            snprintf(text, sizeof(text), "%s  %d / %d / %d", host->name, host->counts[SUMMARY_NEEDS_YOU],
+                     host->counts[SUMMARY_WORKING], host->counts[SUMMARY_IDLE]);
+            lv_obj_set_style_text_color(s_host_rows[i], host->counts[SUMMARY_NEEDS_YOU] > 0 ? theme_text()
+                                                                                         : theme_text_muted(), 0);
+        }
+        lv_label_set_text(s_host_rows[i], text);
     }
 
-    const int pages = page_count();
-    lv_obj_set_hidden(s_pager, pages < 2);
-    for (int i = 0; i < (int)lv_obj_get_child_count(s_pager); i++) {
-        lv_obj_t *dot = lv_obj_get_child(s_pager, i);
-        lv_obj_set_hidden(dot, i >= pages);
-        lv_obj_set_style_bg_color(dot, i == s_page ? theme_text() : theme_button(), 0);
-    }
-
-    lv_label_set_text(s_empty, agents_known() ? "No agents" : "Waiting for\nthe DialDeck app");
-    lv_obj_set_hidden(s_empty, s_count > 0);
+    // Before the first pairing the device waits in pairing mode, so say what to do there.
+    char pairing[72];
+    snprintf(pairing, sizeof(pairing), "Pairing as host %d:\nconnect from the host's\nBluetooth settings", s_host + 1);
+    const char *note = s_state == BLE_HID_STATE_PAIRING ? pairing
+                       : s_state != BLE_HID_STATE_CONNECTED ? "Not connected"
+                       : !known ? "Waiting for\nthe DialDeck app"
+                       : summary.host_count == 1 && !summary.hosts[0].reachable ? "Orca is not answering"
+                       : all == 0 && !several ? "No agents"
+                       : "";
+    lv_label_set_text(s_summary_note, note);
 }
+
+// Usage pages
 
 static lv_color_t usage_color(int percent)
 {
@@ -225,209 +258,138 @@ static void format_reset(char *buf, size_t len, int minutes)
     }
 }
 
-static void format_window(char *buf, size_t len, const usage_window_t *w)
+static void usage_page_create(lv_obj_t *page, usage_page_t *u)
 {
-    if (w->percent == USAGE_UNKNOWN) {
-        snprintf(buf, len, "%s --", w->label);
-    } else {
-        snprintf(buf, len, "%s %d%%", w->label, w->percent);
+    // The first window is the outer gauge, the second the inner one.
+    for (int i = 0; i < USAGE_WINDOWS; i++) {
+        u->arcs[i] = gauge_create(page, GAUGE_SIZE - i * 2 * (GAUGE_WIDTH + 6), true);
+    }
+
+    u->name = label(page, THEME_FONT_TITLE, theme_text());
+    lv_obj_align(u->name, LV_ALIGN_CENTER, 0, RING_OFFSET_Y - 96);
+
+    for (int i = 0; i < USAGE_WINDOWS; i++) {
+        lv_obj_t *block = lv_obj_create(page);
+        lv_obj_remove_style_all(block);
+        lv_obj_set_size(block, 200, LV_SIZE_CONTENT);
+        lv_obj_set_flex_flow(block, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(block, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_clickable(block, false);
+        u->blocks[i] = block;
+        u->labels[i] = label(block, THEME_FONT_BODY, theme_text_muted());
+        u->values[i] = label(block, FONT_NUMBER, theme_text());
+        u->resets[i] = label(block, THEME_FONT_BODY, theme_text_muted());
     }
 }
 
-// The usage the Mac app sent, or the number of agents when it sends none.
-static void refresh_usage(void)
+static void refresh_usage_page(usage_page_t *u, const usage_provider_t *provider)
 {
-    usage_t usage;
-    const bool shown = usage_get(&usage) && usage.name[0] != '\0';
     char text[32];
-
-    // The Mac sends the short window first; the outer arc and its large label show weekly usage.
-    if (shown && usage.count == 2) {
-        const usage_window_t short_window = usage.windows[0];
-        usage.windows[0] = usage.windows[1];
-        usage.windows[1] = short_window;
-    }
-
+    lv_label_set_text(u->name, provider->name);
     for (int i = 0; i < USAGE_WINDOWS; i++) {
-        const bool used = shown && i < usage.count;
-        lv_obj_set_hidden(s_arcs[i], !used);
-        if (used) {
-            const int percent = usage.windows[i].percent == USAGE_UNKNOWN ? 0 : usage.windows[i].percent;
-            lv_arc_set_value(s_arcs[i], percent);
-            lv_obj_set_style_arc_color(s_arcs[i], usage_color(percent), LV_PART_INDICATOR);
+        const bool used = i < provider->count;
+        lv_obj_set_hidden(u->arcs[i], !used);
+        lv_obj_set_hidden(u->blocks[i], !used);
+        if (!used) {
+            continue;
         }
-    }
+        const usage_window_t *w = &provider->windows[i];
+        const bool known = w->percent != USAGE_UNKNOWN;
+        const int percent = known ? w->percent : 0;
+        lv_arc_set_value(u->arcs[i], percent);
+        lv_obj_set_style_arc_color(u->arcs[i], usage_color(percent), LV_PART_INDICATOR);
 
-    if (!shown) {
-        lv_label_set_text(s_usage_name, "Agents");
-        snprintf(text, sizeof(text), "%d", s_count);
-        lv_label_set_text(s_usage_values[0], text);
-        lv_label_set_text(s_usage_resets[0], "");
-        lv_label_set_text(s_usage_values[1], "");
-        lv_label_set_text(s_usage_resets[1], "");
-        return;
-    }
-    lv_label_set_text(s_usage_name, usage.name);
-    for (int i = 0; i < USAGE_WINDOWS; i++) {
-        const usage_window_t *w = &usage.windows[i];
-        if (i < usage.count) {
-            format_window(text, sizeof(text), w);
+        lv_label_set_text(u->labels[i], w->label);
+        if (known) {
+            snprintf(text, sizeof(text), "%d%%", percent);
         } else {
-            strlcpy(text, i == 0 ? "--" : "", sizeof(text));
+            strlcpy(text, "--", sizeof(text));
         }
-        lv_label_set_text(s_usage_values[i], text);
-        if (i < usage.count && w->reset_minutes != USAGE_NO_RESET) {
+        lv_label_set_text(u->values[i], text);
+        lv_obj_set_style_text_color(u->values[i], known ? usage_color(percent) : theme_text_muted(), 0);
+        if (w->reset_minutes != USAGE_NO_RESET) {
             format_reset(text, sizeof(text), w->reset_minutes);
         } else {
             text[0] = '\0';
         }
-        lv_label_set_text(s_usage_resets[i], text);
+        lv_label_set_text(u->resets[i], text);
+    }
+    // One window sits in the middle; two stack above and below it.
+    if (provider->count == 1) {
+        lv_obj_align(u->blocks[0], LV_ALIGN_CENTER, 0, RING_OFFSET_Y);
+    } else {
+        lv_obj_align(u->blocks[0], LV_ALIGN_CENTER, 0, RING_OFFSET_Y - 36);
+        lv_obj_align(u->blocks[1], LV_ALIGN_CENTER, 0, RING_OFFSET_Y + 52);
     }
 }
 
-static void on_dot(lv_event_t *e)
+// Pages
+
+static void refresh_pages(void)
 {
-    const int index = s_page * AGENT_PAGE + (int)(intptr_t)lv_event_get_user_data(e);
-    if (index >= s_count) {
-        return;
+    usage_t usage;
+    s_usage_known = usage_get(&usage);
+    for (int i = 0; i < usage.count; i++) {
+        refresh_usage_page(&s_usage[i], &usage.providers[i]);
     }
-    strlcpy(s_detail_id, s_agents[index].id, sizeof(s_detail_id));
-    refresh_agent();
-    ui_show(UI_SCREEN_AGENT);
+    s_page_count = 1 + usage.count;
+    if (s_page >= s_page_count) {
+        s_page = s_page_count - 1;
+    }
+    for (int i = 0; i < PAGES; i++) {
+        lv_obj_set_hidden(s_pages[i], i != s_page);
+    }
+
+    lv_obj_set_hidden(s_pager, s_page_count < 2);
+    widget_dots_set(s_pager, s_page_count, s_page);
 }
 
-// Runs on the NimBLE host task when the Mac app sends a new list.
-static void on_agents_change(void)
+// Run on the NimBLE host task when the Mac app sends new values.
+static void on_summary_change(void)
 {
     lvgl_port_lock(0);
-    s_count = agents_copy(s_agents, AGENT_MAX);
-    refresh_ring();
-    refresh_usage();
-    if (s_detail_id[0]) {
-        refresh_agent();
-    }
+    refresh_summary();
     lvgl_port_unlock();
 }
 
-// Runs on the NimBLE host task when the Mac app sends new usage.
 static void on_usage_change(void)
 {
     lvgl_port_lock(0);
-    refresh_usage();
+    refresh_pages();
     lvgl_port_unlock();
 }
 
-static void on_center(lv_event_t *e)
-{
-    config_service_send_action(USAGE_ACTION_NEXT, "");
-}
-
-static lv_obj_t *center_label(lv_obj_t *center, const lv_font_t *font, lv_color_t color, int y)
-{
-    lv_obj_t *label = lv_label_create(center);
-    lv_obj_set_style_text_font(label, font, 0);
-    lv_obj_set_style_text_color(label, color, 0);
-    lv_obj_align(label, LV_ALIGN_CENTER, 0, y);
-    return label;
-}
-
-static void center_create(lv_obj_t *scr)
-{
-    lv_obj_t *center = lv_obj_create(scr);
-    lv_obj_remove_style_all(center);
-    lv_obj_set_size(center, CENTER_SIZE, CENTER_SIZE);
-    lv_obj_set_style_radius(center, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(center, theme_button_dim(), 0);
-    lv_obj_set_style_bg_color(center, theme_button(), LV_STATE_PRESSED);
-    lv_obj_set_style_bg_opa(center, LV_OPA_COVER, 0);
-    lv_obj_set_scrollable(center, false);
-    // Let the screen see the touch too, so a swipe that starts on the center still pages.
-    lv_obj_set_event_bubble(center, true);
-    lv_obj_add_event_cb(center, on_center, LV_EVENT_CLICKED, NULL);
-    ring_place_center(center);
-
-    // One arc per usage window, the first outermost.
-    for (int i = 0; i < USAGE_WINDOWS; i++) {
-        lv_obj_t *arc = lv_arc_create(center);
-        const int size = CENTER_SIZE - 2 * i * (ARC_WIDTH + 2);
-        lv_obj_set_size(arc, size, size);
-        lv_obj_center(arc);
-        lv_arc_set_rotation(arc, 270);
-        lv_arc_set_bg_angles(arc, 0, 360);
-        lv_arc_set_range(arc, 0, 100);
-        lv_obj_remove_style(arc, NULL, LV_PART_KNOB);
-        lv_obj_set_clickable(arc, false);
-        lv_obj_set_style_arc_width(arc, ARC_WIDTH, LV_PART_MAIN);
-        lv_obj_set_style_arc_width(arc, ARC_WIDTH, LV_PART_INDICATOR);
-        lv_obj_set_style_arc_color(arc, theme_button(), LV_PART_MAIN);
-        s_arcs[i] = arc;
-    }
-
-    // Name, then each window with its reset time under it. Kept inside the inner arc.
-    s_usage_name = center_label(center, THEME_FONT_BODY, theme_text_muted(), -42);
-    s_usage_values[0] = center_label(center, THEME_FONT_TITLE, theme_text(), -22);
-    s_usage_resets[0] = center_label(center, THEME_FONT_BODY, theme_text_muted(), -2);
-    s_usage_values[1] = center_label(center, THEME_FONT_BODY, theme_text(), 19);
-    s_usage_resets[1] = center_label(center, THEME_FONT_BODY, theme_text_muted(), 37);
-}
+static void on_tap(lv_event_t *e);
 
 static void agents_create(lv_obj_t *scr)
 {
-    // The start of the title, as many lines as fit inside the circle.
-    const int line = lv_font_get_line_height(font_ja());
-    const int lines = 3;
-    const float r = DOT_SIZE / 2.0f;
-    const float half = lines * line / 2.0f;
-    const int width = 2 * (int)sqrtf(r * r - half * half);
-    for (int i = 0; i < RING_SLOTS; i++) {
-        s_dots[i] = widget_circle(scr, DOT_SIZE, theme_button(), on_dot, (void *)(intptr_t)i);
-        ring_place_at(s_dots[i], i, DOT_RADIUS);
-        lv_obj_t *title = lv_obj_get_child(s_dots[i], 0);
-        lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_DOTS);
-        lv_obj_set_size(title, width, lines * line);
-        lv_obj_set_style_text_font(title, font_ja(), 0);
+    s_pages[0] = page_create(scr);
+    summary_create(s_pages[0]);
+    for (int i = 0; i < USAGE_PROVIDERS; i++) {
+        s_pages[1 + i] = page_create(scr);
+        usage_page_create(s_pages[1 + i], &s_usage[i]);
     }
 
-    center_create(scr);
+    // A column of dots, one per page: the pages are stacked, so a vertical swipe turns them.
+    s_pager = widget_dots(scr, PAGES, LV_FLEX_FLOW_COLUMN);
+    lv_obj_align(s_pager, LV_ALIGN_RIGHT_MID, PAGER_X, RING_OFFSET_Y);
 
-    // A column of dots on the right edge, one per page.
-    s_pager = lv_obj_create(scr);
-    lv_obj_remove_style_all(s_pager);
-    lv_obj_set_size(s_pager, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(s_pager, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(s_pager, 6, 0);
-    lv_obj_set_clickable(s_pager, false);
-    lv_obj_align(s_pager, LV_ALIGN_RIGHT_MID, -6, RING_OFFSET_Y);
-    for (int i = 0; i < AGENT_MAX / AGENT_PAGE; i++) {
-        lv_obj_t *dot = lv_obj_create(s_pager);
-        lv_obj_remove_style_all(dot);
-        lv_obj_set_size(dot, 6, 6);
-        lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
-        lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
-    }
-
-    s_empty = lv_label_create(scr);
-    lv_obj_set_style_text_color(s_empty, theme_text_muted(), 0);
-    lv_obj_set_style_text_align(s_empty, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(s_empty, LV_ALIGN_CENTER, 0, RING_OFFSET_Y + CENTER_SIZE / 2 + 36);
-
-    // The Mac app may have sent a list before the UI existed.
-    s_count = agents_copy(s_agents, AGENT_MAX);
-    refresh_ring();
-    refresh_usage();
-    agents_on_change(on_agents_change);
+    // The Mac app may have sent values before the UI existed.
+    refresh_summary();
+    refresh_pages();
+    summary_on_change(on_summary_change);
     usage_on_change(on_usage_change);
+
+    // The pages are not clickable, so a tap anywhere lands on the screen. A swipe resets the
+    // pointer (ui.c), so it never ends as a tap.
+    lv_obj_add_event_cb(scr, on_tap, LV_EVENT_SHORT_CLICKED, NULL);
 }
 
-// Wraps around: past the last page comes the first again.
+// Wraps from the last page to the first and back, like the other rows.
 static void agents_page(int delta)
 {
-    const int pages = page_count();
-    if (pages < 2) {
-        return;
-    }
-    s_page = ((s_page + delta) % pages + pages) % pages;
-    refresh_ring();
+    s_page = (s_page + delta % s_page_count + s_page_count) % s_page_count;
+    refresh_pages();
 }
 
 static void agents_knob(int detents)
@@ -435,10 +397,35 @@ static void agents_knob(int detents)
     agents_page(detents > 0 ? 1 : -1);
 }
 
+// A tap turns to the next page.
+static void on_tap(lv_event_t *e)
+{
+    LV_UNUSED(e);
+    lv_point_t p;
+    lv_indev_get_point(lv_indev_active(), &p);
+    if (p.y < TAP_EDGE || p.y >= BOARD_LCD_V_RES - TAP_EDGE) {
+        return;
+    }
+    agents_page(1);
+}
+
+// The values go stale without a write when the Mac app quits or the host disconnects.
+static void agents_tick(void)
+{
+    summary_t summary;
+    usage_t usage;
+    if (summary_get(&summary) != s_summary_known || ble_hid_state() != s_state ||
+        ble_hid_host() != s_host) {
+        refresh_summary();
+    }
+    if (usage_get(&usage) != s_usage_known) {
+        refresh_pages();
+    }
+}
+
 const screen_def_t agents_screen = {
-    .name = "Agents",
-    .icon = LV_SYMBOL_LIST,
     .create = agents_create,
     .knob = agents_knob,
+    .tick = agents_tick,
     .page = agents_page,
 };

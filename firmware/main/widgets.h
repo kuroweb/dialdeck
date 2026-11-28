@@ -6,6 +6,10 @@
 
 #include "lvgl.h"
 
+// Set a label's text only when it differs. LVGL redraws a label on every set, and the screens
+// refresh some labels every 200 ms.
+void widget_label_set_text(lv_obj_t *label, const char *text);
+
 // Screen title at the top of a list screen.
 lv_obj_t *widget_title(lv_obj_t *scr, const char *text);
 
@@ -23,7 +27,8 @@ lv_obj_t *widget_row(lv_obj_t *list, const char *label, lv_obj_t **value,
 // Mark a row as the selected or current one.
 void widget_row_set_selected(lv_obj_t *row, bool selected);
 
-// Settings-style row with a label and an LVGL switch on the right (`toggle` receives the switch).
+// Row with a label and a switch on the right (`toggle` receives the switch). A tap on the row runs
+// `cb` on LV_EVENT_SHORT_CLICKED; the switch does not flip itself, set it with widget_toggle_set().
 lv_obj_t *widget_toggle_row(lv_obj_t *list, const char *label, lv_obj_t **toggle,
                             lv_event_cb_t cb, void *user_data);
 
@@ -39,5 +44,17 @@ lv_obj_t *widget_circle(lv_obj_t *parent, int diameter, lv_color_t color, lv_eve
 // Horizontal group of buttons, centered on the screen (shifted down by `y`).
 lv_obj_t *widget_button_row(lv_obj_t *scr, int y);
 
-// Small grab bar marking the edge a swipe starts from.
-void widget_handle(lv_obj_t *scr, lv_align_t align, int y);
+// A short message over the middle of the screen, hidden until widget_notice_show(). It takes no
+// touches, so taps reach what is below.
+lv_obj_t *widget_notice(lv_obj_t *scr, int y);
+
+// Show `text` on the notice for a moment and a half; showing it again restarts the time.
+void widget_notice_show(lv_obj_t *notice, const char *text);
+
+// Page dots, `count` of them in a row (LV_FLEX_FLOW_ROW) or a column (LV_FLEX_FLOW_COLUMN). The
+// direction is the swipe that moves between the pages, and a loop mark ends them: the pages wrap.
+// Place the returned object yourself.
+lv_obj_t *widget_dots(lv_obj_t *parent, int count, lv_flex_flow_t flow);
+
+// Show the first `count` dots and light the one at `active`.
+void widget_dots_set(lv_obj_t *dots, int count, int active);

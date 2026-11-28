@@ -1,13 +1,15 @@
 #include "status_bar.h"
 
 #include <stdio.h>
+#include <string.h>
 
-#include "agents.h"
-#include "agents_screen.h"
 #include "battery.h"
 #include "ble_hid.h"
+#include "agents_screen.h"
+#include "summary.h"
 #include "theme.h"
 #include "ui.h"
+#include "widgets.h"
 
 typedef struct {
     lv_obj_t *ble;
@@ -32,7 +34,6 @@ void status_bar_create(lv_obj_t *scr)
     status_bar_t *s = &s_bars[s_count++];
     s->ble = lv_label_create(bar);
     s->battery = lv_label_create(bar);
-    lv_obj_set_style_text_color(s->battery, theme_text_muted(), 0);
     s->agents = lv_label_create(bar);
 }
 
@@ -65,26 +66,51 @@ void status_bar_refresh(void)
 
     char battery[16];
     battery_text(battery, sizeof(battery));
+    const lv_color_t battery_color = battery_low() ? theme_danger() : theme_text_muted();
 
-    // Like the Raycast menu bar: the most urgent status, and a count only when something needs
-    // the user. With no agents, a dim dot; dimmer still before the Mac app has sent anything.
-    const int attention = agents_attention();
-    const int dominant = agents_dominant();
+    // Agents needing the user, else agents working, with their count. With neither, a dim dot;
+    // dimmer still before the Mac app has sent anything.
+    summary_t summary;
+    const bool known = summary_get(&summary);
+    const int needs_you = summary_total(&summary, SUMMARY_NEEDS_YOU);
+    const int working = summary_total(&summary, SUMMARY_WORKING);
     char agents[16];
     lv_color_t agents_color;
-    if (dominant >= 0) {
-        snprintf(agents, sizeof(agents), attention > 0 ? "%s%d" : "%s", agents_status_icon(dominant), attention);
-        agents_color = agents_status_color(dominant);
+    if (needs_you > 0 || working > 0) {
+        const summary_state_t state = needs_you > 0 ? SUMMARY_NEEDS_YOU : SUMMARY_WORKING;
+        snprintf(agents, sizeof(agents), "%s%d", agents_state_icon(state), needs_you > 0 ? needs_you : working);
+        agents_color = agents_state_color(state);
     } else {
-        snprintf(agents, sizeof(agents), "%s", agents_status_icon(AGENT_IDLE));
-        agents_color = agents_known() ? theme_text_muted() : theme_button_dim();
+        snprintf(agents, sizeof(agents), "%s", agents_state_icon(SUMMARY_IDLE));
+        agents_color = known ? theme_text_muted() : theme_button_dim();
     }
 
+    // Refreshed every 200 ms: leave the bars alone unless something changed, so an idle screen
+    // is not redrawn.
+    static char last[3][16];
+    static lv_color_t last_ble_color;
+    static lv_color_t last_battery_color;
+    static lv_color_t last_agents_color;
+    static bool drawn;
+    if (drawn && strcmp(last[0], ble) == 0 && strcmp(last[1], battery) == 0 && strcmp(last[2], agents) == 0 &&
+        lv_color_eq(last_ble_color, ble_color) && lv_color_eq(last_battery_color, battery_color) &&
+        lv_color_eq(last_agents_color, agents_color)) {
+        return;
+    }
+    drawn = true;
+    strlcpy(last[0], ble, sizeof(last[0]));
+    strlcpy(last[1], battery, sizeof(last[1]));
+    strlcpy(last[2], agents, sizeof(last[2]));
+    last_ble_color = ble_color;
+    last_battery_color = battery_color;
+    last_agents_color = agents_color;
+
     for (int i = 0; i < s_count; i++) {
-        lv_label_set_text(s_bars[i].ble, ble);
+        widget_label_set_text(s_bars[i].ble, ble);
         lv_obj_set_style_text_color(s_bars[i].ble, ble_color, 0);
-        lv_label_set_text(s_bars[i].battery, battery);
-        lv_label_set_text(s_bars[i].agents, agents);
+        widget_label_set_text(s_bars[i].battery, battery);
+        lv_obj_set_style_text_color(s_bars[i].battery, battery_color, 0);
+        widget_label_set_text(s_bars[i].agents, agents);
         lv_obj_set_style_text_color(s_bars[i].agents, agents_color, 0);
     }
 }

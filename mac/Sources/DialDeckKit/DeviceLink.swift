@@ -9,6 +9,7 @@ import Foundation
 public final class DeviceLink: NSObject, ObservableObject {
     public enum State: Equatable {
         case bluetoothOff
+        case bluetoothDenied   // the user has not allowed DialDeck to use Bluetooth
         case searching   // the device is not connected to this Mac
         case connecting
         case ready
@@ -19,53 +20,45 @@ public final class DeviceLink: NSObject, ObservableObject {
     static let infoUUID = CBUUID(string: "98D3462D-2EB8-4022-BA87-4F253E72A24B")
     static let deckUUID = CBUUID(string: "98D3462E-2EB8-4022-BA87-4F253E72A24B")
     static let settingsUUID = CBUUID(string: "98D3462F-2EB8-4022-BA87-4F253E72A24B")
-    static let agentsUUID = CBUUID(string: "98D34630-2EB8-4022-BA87-4F253E72A24B")
-    static let actionUUID = CBUUID(string: "98D34631-2EB8-4022-BA87-4F253E72A24B")
+    static let summaryUUID = CBUUID(string: "98D34630-2EB8-4022-BA87-4F253E72A24B")
     static let usageUUID = CBUUID(string: "98D34632-2EB8-4022-BA87-4F253E72A24B")
     static let usageSourcesUUID = CBUUID(string: "98D34633-2EB8-4022-BA87-4F253E72A24B")
-    static let agentHostUUID = CBUUID(string: "98D34634-2EB8-4022-BA87-4F253E72A24B")
     static let hidServiceUUID = CBUUID(string: "1812")
-    static let supportedProtocols: Set<UInt8> = [4, 5, 6]
+    static let supportedProtocol: UInt8 = 9
+    /// After a failure the link is dropped and found again after this long, so a device that was
+    /// busy, restarted or got new firmware comes back without restarting the app.
+    static let failureRetry: TimeInterval = 10
 
     @Published public private(set) var state: State = .searching
     @Published public private(set) var slots: [DeckSlot] = []
     @Published public private(set) var settings: DeviceSettings?
     /// False when macOS still has the device's services as they were before usage was added.
     @Published public private(set) var usageSupported = false
+    /// Why the device refused the last change from the editor; nil after one it accepted.
+    @Published public private(set) var writeError: String?
     /// False when the usage_sources characteristic is missing (re-pair in System Settings → Bluetooth).
     @Published public private(set) var usageSourcesSupported = false
-    /// False when the agent_host characteristic is missing (re-pair in System Settings → Bluetooth).
-    @Published public private(set) var agentHostSupported = false
-    /// True after the first agent-host value has been read or notified on this connection.
-    @Published public private(set) var agentHostLoaded = false
 
-    /// Called when the device asks the selected agent host to perform an action.
-    public var onAgentAction: ((AgentAction, String) -> Void)?
-    /// Called when the device asks to show the next usage provider (its center was tapped).
-    public var onNextUsage: (() -> Void)?
+    /// Called when the device refuses the agent summary.
+    public var onSummaryWriteFailed: (() -> Void)?
     /// Called when the device changes which usage sources are enabled (protocol 5).
     public var onUsageSourcesMask: ((UInt8) -> Void)?
-    /// Called when the device changes the selected agent host (protocol 6).
-    public var onAgentHost: ((UInt8) -> Void)?
-    static let nextUsageAction: UInt8 = 6
 
     private var central: CBCentralManager!
     private var peripheral: CBPeripheral?
     private var deckCharacteristic: CBCharacteristic?
     private var settingsCharacteristic: CBCharacteristic?
-    private var agentsCharacteristic: CBCharacteristic?
+    private var summaryCharacteristic: CBCharacteristic?
     private var usageCharacteristic: CBCharacteristic? {
         didSet { usageSupported = usageCharacteristic != nil }
     }
     private var usageSourcesCharacteristic: CBCharacteristic? {
         didSet { usageSourcesSupported = usageSourcesCharacteristic != nil }
     }
-    private var agentHostCharacteristic: CBCharacteristic? {
-        didSet { agentHostSupported = agentHostCharacteristic != nil }
-    }
-    private var protocolVersion: UInt8 = 4
     private var pendingSettings: DeviceSettings?
     private var retryTimer: Timer?
+    /// Set while the link is dropped after a failure, so the disconnect keeps the failure shown.
+    private var recovering = false
     private var pendingWrites: [(Int, DeckSlot)] = []
 
     public override init() {
@@ -87,32 +80,23 @@ public final class DeviceLink: NSObject, ObservableObject {
         peripheral.writeValue(newSettings.wire, for: settingsCharacteristic, type: .withResponse)
     }
 
-    /// Replace the selected agent-host list shown on the device, one write per page. Writes with response
-    /// arrive in order, and a page over one packet is sent as a long write, which CoreBluetooth
-    /// does on its own.
-    public func writeAgents(_ pages: [Data]) {
-        guard let peripheral, let agentsCharacteristic else { return }
-        for page in pages {
-            peripheral.writeValue(page, for: agentsCharacteristic, type: .withResponse)
-        }
+    /// Replace the Orca agent summary shown on the device's Agents screen.
+    public func writeSummary(_ data: Data) {
+        guard let peripheral, let summaryCharacteristic else { return }
+        peripheral.writeValue(data, for: summaryCharacteristic, type: .withResponse)
     }
 
-    /// Replace the plan usage shown in the middle of the agents screen.
+    /// Replace the plan usage shown on the device's Agents screen. A value over one packet is sent
+    /// as a long write, which CoreBluetooth does on its own.
     public func writeUsage(_ data: Data) {
         guard let peripheral, let usageCharacteristic else { return }
         peripheral.writeValue(data, for: usageCharacteristic, type: .withResponse)
     }
 
-    /// Which agents may appear in the usage picker and in center-tap cycling (protocol 5).
+    /// Which agents' usage the device shows (protocol 5).
     public func writeUsageSources(_ mask: UInt8) {
         guard let peripheral, let usageSourcesCharacteristic else { return }
         peripheral.writeValue(Data([mask & 0x07]), for: usageSourcesCharacteristic, type: .withResponse)
-    }
-
-    /// Select the agent host used by both the device and Mac app (protocol 6).
-    public func writeAgentHost(_ value: UInt8) {
-        guard let peripheral, let agentHostCharacteristic, value <= 1 else { return }
-        peripheral.writeValue(Data([value]), for: agentHostCharacteristic, type: .withResponse)
     }
 
     /// Write one assignment. The device saves it and redraws the button.
@@ -126,6 +110,7 @@ public final class DeviceLink: NSObject, ObservableObject {
 
     private func findDevice() {
         guard central.state == .poweredOn else { return }
+        recovering = false
         let connected = central.retrieveConnectedPeripherals(withServices: [Self.serviceUUID, Self.hidServiceUUID])
         guard let device = connected.first(where: { $0.name == "DialDeck" }) else {
             state = .searching
@@ -139,27 +124,36 @@ public final class DeviceLink: NSObject, ObservableObject {
         central.connect(device)
     }
 
-    private func scheduleRetry() {
+    private func scheduleRetry(after delay: TimeInterval = 2) {
         retryTimer?.invalidate()
-        retryTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: false) { [weak self] _ in
+        retryTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
             Task { @MainActor in self?.findDevice() }
         }
+    }
+
+    /// Show the failure, drop this app's channel (macOS keeps the keyboard and mouse connected) and
+    /// try again later.
+    private func fail(_ message: String) {
+        let failed = peripheral
+        reset(.failed(message))
+        if let failed {
+            recovering = true
+            central.cancelPeripheralConnection(failed)
+        }
+        scheduleRetry(after: Self.failureRetry)
     }
 
     private func reset(_ newState: State) {
         peripheral = nil
         deckCharacteristic = nil
         settingsCharacteristic = nil
-        agentsCharacteristic = nil
+        summaryCharacteristic = nil
         usageCharacteristic = nil
         usageSourcesCharacteristic = nil
-        agentHostCharacteristic = nil
         usageSourcesSupported = false
-        agentHostSupported = false
-        agentHostLoaded = false
-        protocolVersion = 4
         pendingWrites.removeAll()
         pendingSettings = nil
+        writeError = nil
         state = newState
     }
 }
@@ -167,10 +161,10 @@ public final class DeviceLink: NSObject, ObservableObject {
 extension DeviceLink: CBCentralManagerDelegate {
     public nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {
         MainActor.assumeIsolated {
-            if central.state == .poweredOn {
-                findDevice()
-            } else {
-                reset(.bluetoothOff)
+            switch central.state {
+            case .poweredOn: findDevice()
+            case .unauthorized: reset(.bluetoothDenied)
+            default: reset(.bluetoothOff)
             }
         }
     }
@@ -183,13 +177,17 @@ extension DeviceLink: CBCentralManagerDelegate {
 
     public nonisolated func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
         MainActor.assumeIsolated {
-            reset(.failed(error?.localizedDescription ?? "Connection failed"))
-            scheduleRetry()
+            fail(error?.localizedDescription ?? "Connection failed")
         }
     }
 
     public nonisolated func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
         MainActor.assumeIsolated {
+            if recovering {
+                // Our own cancel after a failure; the retry is already scheduled.
+                recovering = false
+                return
+            }
             reset(.searching)
             scheduleRetry()
         }
@@ -200,7 +198,7 @@ extension DeviceLink: CBPeripheralDelegate {
     public nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         MainActor.assumeIsolated {
             guard let service = peripheral.services?.first(where: { $0.uuid == Self.serviceUUID }) else {
-                reset(.failed("The device has no config service. Update its firmware."))
+                fail("The device has no config service. Update its firmware.")
                 return
             }
             // Discover every characteristic so a bonded Mac sees new ones without re-pairing.
@@ -214,25 +212,19 @@ extension DeviceLink: CBPeripheralDelegate {
             guard let info = characteristics.first(where: { $0.uuid == Self.infoUUID }),
                   let deck = characteristics.first(where: { $0.uuid == Self.deckUUID }),
                   let settings = characteristics.first(where: { $0.uuid == Self.settingsUUID }),
-                  let agents = characteristics.first(where: { $0.uuid == Self.agentsUUID }),
-                  let action = characteristics.first(where: { $0.uuid == Self.actionUUID }) else {
-                reset(.failed("The config service is incomplete. Update the firmware."))
+                  let summary = characteristics.first(where: { $0.uuid == Self.summaryUUID }) else {
+                fail("The config service is incomplete. Update the firmware.")
                 return
             }
             deckCharacteristic = deck
             settingsCharacteristic = settings
-            agentsCharacteristic = agents
+            summaryCharacteristic = summary
             // Optional: macOS may keep the service as it was before usage was added until the
             // device is paired again.
             usageCharacteristic = characteristics.first(where: { $0.uuid == Self.usageUUID })
             usageSourcesCharacteristic = characteristics.first(where: { $0.uuid == Self.usageSourcesUUID })
-            agentHostCharacteristic = characteristics.first(where: { $0.uuid == Self.agentHostUUID })
-            peripheral.setNotifyValue(true, for: action)
             if let usageSources = usageSourcesCharacteristic {
                 peripheral.setNotifyValue(true, for: usageSources)
-            }
-            if let agentHost = agentHostCharacteristic {
-                peripheral.setNotifyValue(true, for: agentHost)
             }
             peripheral.readValue(for: info)
         }
@@ -241,23 +233,21 @@ extension DeviceLink: CBPeripheralDelegate {
     public nonisolated func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
         MainActor.assumeIsolated {
             if let error {
-                state = .failed(error.localizedDescription)
+                fail(error.localizedDescription)
                 return
             }
             let value = characteristic.value ?? Data()
             switch characteristic.uuid {
             case Self.infoUUID:
-                guard let version = value.first, Self.supportedProtocols.contains(version) else {
-                    reset(.failed("Unsupported firmware protocol \(value.first.map(String.init) ?? "?")."))
+                guard value.first == Self.supportedProtocol else {
+                    let version = value.first.map(String.init) ?? "?"
+                    fail("The firmware speaks protocol \(version), this app \(Self.supportedProtocol). Update "
+                         + ((value.first ?? 0) > Self.supportedProtocol ? "the app." : "the firmware."))
                     return
                 }
-                protocolVersion = version
                 reload()
                 if let usageSources = usageSourcesCharacteristic {
                     peripheral.readValue(for: usageSources)
-                }
-                if let agentHost = agentHostCharacteristic {
-                    peripheral.readValue(for: agentHost)
                 }
             case Self.deckUUID:
                 slots = stride(from: 0, to: value.count - DeckSlot.wireSize + 1, by: DeckSlot.wireSize).compactMap {
@@ -268,20 +258,6 @@ extension DeviceLink: CBPeripheralDelegate {
                 settings = DeviceSettings(wire: value)
             case Self.usageSourcesUUID:
                 onUsageSourcesMask?(value.first ?? 0)
-            case Self.agentHostUUID:
-                if let host = value.first, host <= 1 {
-                    agentHostLoaded = true
-                    onAgentHost?(host)
-                }
-            case Self.actionUUID:
-                // [action, id length, id]
-                if value.first == Self.nextUsageAction {
-                    onNextUsage?()
-                    return
-                }
-                guard value.count >= 2, let action = AgentAction(rawValue: value[0]),
-                      value.count == 2 + Int(value[1]) else { return }
-                onAgentAction?(action, String(decoding: value.dropFirst(2), as: UTF8.self))
             default:
                 break
             }
@@ -290,16 +266,22 @@ extension DeviceLink: CBPeripheralDelegate {
 
     public nonisolated func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
         MainActor.assumeIsolated {
-            if characteristic.uuid == Self.agentsUUID || characteristic.uuid == Self.usageUUID
-                || characteristic.uuid == Self.usageSourcesUUID || characteristic.uuid == Self.agentHostUUID {
+            if characteristic.uuid == Self.summaryUUID || characteristic.uuid == Self.usageUUID
+                || characteristic.uuid == Self.usageSourcesUUID {
                 // A refused value is replaced by the next one; it must not break the editor.
-                if let error { NSLog("DialDeck: \(characteristic.uuid) write failed: \(error.localizedDescription)") }
+                if let error {
+                    NSLog("DialDeck: \(characteristic.uuid) write failed: \(error.localizedDescription)")
+                    if characteristic.uuid == Self.summaryUUID { onSummaryWriteFailed?() }
+                }
                 return
             }
+            // A refused change leaves the link fine: say why, and read back what the device kept.
+            writeError = error.map { "The device refused the change: \($0.localizedDescription)" }
+            if error != nil {
+                reload()
+            }
             if characteristic.uuid == Self.settingsUUID {
-                if let error {
-                    state = .failed(error.localizedDescription)
-                } else if let pendingSettings {
+                if error == nil, let pendingSettings {
                     settings = pendingSettings
                 }
                 pendingSettings = nil
@@ -307,9 +289,7 @@ extension DeviceLink: CBPeripheralDelegate {
             }
             guard !pendingWrites.isEmpty else { return }
             let (index, slot) = pendingWrites.removeFirst()
-            if let error {
-                state = .failed(error.localizedDescription)
-            } else if index < slots.count {
+            if error == nil, index < slots.count {
                 slots[index] = slot
             }
         }

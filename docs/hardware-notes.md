@@ -41,15 +41,62 @@ CST816 のタッチドライバは、INT ピン（GPIO7）のために GPIO の 
 
 残量の % は、参照元の v2.2.12 が実機の放電で得た 7 点の電圧表（3.20 V = 0%、4.10 V = 100%）で換算する（`firmware/main/battery.c`）。この個体で使い切るまで測った曲線ではない。2.860 V でも動作したが、表では 0% と表示する。
 
+残量が 10% 以下（表では約 3.3 V）になると、ステータスバーの電池と設定画面の Level を赤で出す（`BATTERY_LOW_PERCENT`）。10% から止まるまでの時間は測っていない。
+
 設定画面の Battery に残量、ADC の測定電圧、給電状態を表示する。USB 接続中の電圧は充電 IC の出力なので、残量は `--` と表示する。残量表示と実際の稼働時間を照合する場合は、USB を抜いた状態で電圧と % を記録する。
 
-Display の Sleep after は Never、15 秒、30 秒、1 分、2 分、5 分、10 分、15 分、30 分から選ぶ（既定 30 秒）。設定時間が経過するとバックライトと液晶を休止し、自動 Light Sleep を許可する。タッチ（GPIO7）とノブ（GPIO1、GPIO2）で復帰する。GPIO wake は割り込み方式を LOW level に変えるため、スリープ直前に設定し、復帰時にタッチの falling edge とノブの any edge に戻す。ESP-IDF v6.1 の FreeRTOS は自動 Light Sleep のため、単一コア・1 kHz の tickless idle にする。BLE モデムスリープと自動 Light Sleep を有効にし、BLE 接続を維持する構成にしている。画面オフ中の入力処理は 100 ms 間隔、ADC 測定は 10 秒間隔。実機での復帰、BLE 接続、消費電流、一晩の残量変化はまだ測定していない。
+Display の Sleep after は Never、15 秒、30 秒、1 分、2 分、5 分、10 分、15 分、30 分から選ぶ（既定 30 秒）。設定時間が経過するとバックライトと液晶を休止し、自動 Light Sleep を許可する。タッチ（GPIO7）とノブ（GPIO1、GPIO2）で復帰する。GPIO wake は割り込み方式を LOW level に変えるため、スリープ直前に設定し、復帰時にタッチの falling edge とノブの any edge に戻す。ESP-IDF v6.1 の FreeRTOS は自動 Light Sleep のため、単一コア・1 kHz の tickless idle にする。BLE モデムスリープと自動 Light Sleep を有効にし、BLE 接続を維持する構成にしている。ADC 測定は 10 秒間隔。消費電流と一晩の残量変化はまだ測定していない。
+
+液晶の休止中は、デバイスが自分から起きる理由を減らしている。
+
+- 入力の処理は、ノブの目盛りかタッチで起こされるまで待つ（電池の値を渡すため、最長 10 秒で一度起きる）。休止中のノブとタッチは液晶を起こすだけで、操作にはならない
+- LVGL の時刻は `esp_timer` から読み、`esp_lvgl_port` の 5 ms ごとの tick タイマーは止める。画面の 200 ms ごとの更新も止め、LVGL のタスクはタッチか Mac からの値で起きる
+- ノブは LVGL の入力デバイスにしない。30 ms ごとの読み取りが無くなる
+
+USB をつないだ実機で、Sleep after を 15 秒に固定した計測用のビルドを使い、液晶の休止中に 30 秒ごとのタスクの CPU 時間を 2 分半読んだ（`IDLE` 以外の合計）。USB 給電中は下の理由で Light Sleep に入らないので、電流ではなく CPU が起きている時間の比較。
+
+| ファーム | 休止中の latency | CPU 時間 / 30 秒 | うち BLE コントローラ |
+| --- | --- | --- | --- |
+| 変更前（LVGL の 5 ms tick、100 ms の入力処理） | 16 | 約 320〜380 ms | 約 60〜140 ms |
+| 変更後 | 0 | 約 700〜760 ms | 約 620 ms |
+| 変更後 | 16 | 約 60〜140 ms | 約 40〜70 ms |
+| 変更後 | 30 | 約 70〜110 ms | 約 30〜60 ms |
+
+latency 16 から 30 で減る分は小さく、休止中の Mac からの書き込みの遅れ（最大で約 0.5 秒から約 0.9 秒）と見合わないので、16 のままにする。電池での電流と残量の減り方は測っていない。表は、外部給電中のロックが Light Sleep だけを止め、CPU が 40 MHz まで下がっていたときの値。今のファームは外部給電中に 240 MHz のままなので、同じ手順では CPU 時間が短く出る。
+
+USB Serial/JTAG（書き込みとログ）の PHY は PLL のクロックで動く。ESP-IDF v6.1 は、ホストからの SOF が 3 ms 途切れると USB を PLL の利用者から外す（`usb_serial_jtag_connection_monitor.c`）。その後は CPU が水晶の 40 MHz に下がるたびに PLL が止まり（`rtc_clk.c`）、ホストが列挙し直せない。SOF は Light Sleep（USB のパッドも切れる）でもケーブルを抜いても途切れるので、一度途切れると USB はリセットまで戻らなかった。ESP-IDF の `CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION` も同じ SOF の判定を使い、液晶の休止中に Light Sleep を許してしまった（latency 16 で約 30 秒後に USB が止まった）。
+
+そのため `firmware/main/battery.c` は、外部から給電中（4.3 V 超か USB ホストの接続）は CPU を最大周波数に保つロック（`ESP_PM_CPU_FREQ_MAX`）を持つ。PLL が動き続け、Light Sleep にも入らない。電池だけで動いている間は眠る。電圧の読み取りは 10 秒ごとなので、USB をつないでから戻るまで最長で約 10 秒かかる。起動直後もホストの列挙を待つ間 PLL を保つよう、`battery_init()` を最初に呼ぶ。
+
+USB をつないだ実機で、給電の判定を起動から一定時間だけ「電池」に偽るテスト用のビルドで確かめた（戻らなければ Deep Sleep で再起動して USB を戻す仕掛け付き）。
+
+| ロック | 再現した状況 | 外部給電と判定した後 |
+| --- | --- | --- |
+| Light Sleep だけ止める（変更前） | 液晶の休止で Light Sleep に入り、USB が消える | 50 秒待っても戻らない。Deep Sleep からの再起動で戻った |
+| CPU 最大周波数（変更後） | 同上 | 12 ms で SOF、0.2 秒でホストからのデータが届く。再起動しない |
+| CPU 最大周波数（変更後） | 液晶は点けたまま、USB のパッドを 10 秒切って戻す（抜き差しの代わり） | 54 ms で SOF、0.15 秒でデータが届く。再起動しない |
+
+ケーブルを実際に抜き差しして確かめてはいない。止まる前から開いていたシリアルポートは Mac 側で開き直す。
+
+## BLE の接続パラメータ
+
+Mac（macOS の bluetoothd）は、つないだ直後に 30 ms、その後 15 ms・latency 0・supervision timeout 720 ms にする。
+
+液晶が休止している間は、デバイスから interval 15〜30 ms・latency 16・timeout 5 s を求め、復帰したら Mac が決めた値（interval 固定・latency 0・元の timeout）を求め直す（`firmware/main/ble_hid.c`）。値は Apple のアクセサリの指針（latency 30 以下、interval × (latency + 1) が 2 s 以下、timeout がその 3 倍超かつ 2〜6 s）に収めた。USB をつないだ実機で、Mac が休止中に 15 ms・latency 16、復帰後に 15 ms・latency 0 を受け入れ、接続が切れないことを、デバイスのログと bluetoothd のログで確かめた。キー入力は latency があっても次の接続イベントで送られる。どれだけ電流が減るかは測っていない。
+
+Mac は CONNECT より先に暗号化を済ませる。CONNECT で暗号化を求め直すと、30 秒後に `encryption status=13`（タイムアウト）が出ていたので、暗号化済みのときは求めない。
 
 ## BLE HID
 
 HID のレポート仕様（`firmware/main/ble_hid.c` の report map）を変えると、ペアリング済みの Mac は前の構成を覚えたままになり、追加したレポートが届かない。Mac の Bluetooth 設定で DialDeck を削除し、ペアリングし直す。
 
 report map を大きくしたとき、HID の初期化を走らせるメインタスクのスタックが足りず、起動直後に再起動を繰り返した。`CONFIG_ESP_MAIN_TASK_STACK_SIZE` を 8192 にしている。
+
+## 設定用 GATT の handle
+
+macOS はペアリング済みのデバイスの GATT の構成を覚えている。版 3 のあとに足した usage は、ペアリングし直すまで Mac アプリから見えなかった。characteristic を途中から消すと、後ろの handle がずれ、覚えた構成のままの Mac が別の値に書き込むことになる。
+
+版 8 では agents を同じ UUID と位置のまま summary に置き換え、使わなくなった action は reserved として残した。ペアリングし直さずに版 7 から書き込んだ実機で、summary と usage の書き込みが拒否されずに通ることを確かめた。
 
 ## 複数ホストの切り替え
 
