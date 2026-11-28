@@ -14,59 +14,46 @@ public final class OrcaBridge: ObservableObject {
 
     @Published public private(set) var state: State = .starting
 
+    static let orcaBundleID = "com.stablyai.orca"
+
     private let link: DeviceLink
     private var timer: Timer?
     private var lastSent: [Data]?
     private var linkReady = false
-    private var generation = 0
-    private var pollingGeneration: Int?
+    private var polling = false
     private var idsByPaneKey: [String: String] = [:]
     private var handlesByID: [String: String] = [:]
     private var detailCache: [String: (stateStartedAt: Int?, text: String)] = [:]
 
     public init(link: DeviceLink) {
         self.link = link
+        link.onAgentAction = { [weak self] action, id in self?.perform(action, on: id) }
     }
 
     public func start() {
         timer?.invalidate()
-        generation += 1
-        state = .starting
-        let activeGeneration = generation
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.poll(generation: activeGeneration) }
+            Task { @MainActor in self?.poll() }
         }
-        poll(generation: activeGeneration)
+        poll()
     }
 
-    public func stop() {
-        generation += 1
-        timer?.invalidate()
-        timer = nil
-        pollingGeneration = nil
-        lastSent = nil
-        idsByPaneKey = [:]
-        handlesByID = [:]
-        detailCache = [:]
-    }
-
-    private func poll(generation pollGeneration: Int) {
-        guard pollGeneration == generation else { return }
+    private func poll() {
+        // Resend after the device reconnects: it forgets the list when it restarts.
         let ready = link.state == .ready
         if ready && !linkReady {
             lastSent = nil
         }
         linkReady = ready
-        guard pollingGeneration != pollGeneration else { return }
-        pollingGeneration = pollGeneration
+        guard !polling else { return }
+        polling = true
 
         let oldIDs = idsByPaneKey
         let oldDetails = detailCache
         Task.detached {
             let result = Result { try Self.fetchAgents(idsByPaneKey: oldIDs, detailCache: oldDetails) }
             await MainActor.run {
-                guard pollGeneration == self.generation else { return }
-                self.pollingGeneration = nil
+                self.polling = false
                 switch result {
                 case .success(let snapshot):
                     self.idsByPaneKey = snapshot.idsByPaneKey
@@ -95,15 +82,16 @@ public final class OrcaBridge: ObservableObject {
     }
 
     /// Perform an action using the latest in-memory mapping from the short device ID to a local
-    /// Orca terminal handle. Focus switches Orca to the terminal; key actions are sent as terminal
-    /// input.
-    public func perform(_ action: AgentAction, on id: String) {
+    /// Orca terminal handle. Focus switches Orca to the terminal and brings Orca to the front; key
+    /// actions are sent as terminal input.
+    private func perform(_ action: AgentAction, on id: String) {
         guard let handle = handlesByID[id] else { return }
         Task.detached {
             do {
                 switch action {
                 case .focus:
                     _ = try Self.runCLI(["terminal", "switch", "--terminal", handle, "--json"])
+                    await MainActor.run { Self.activateOrca() }
                 case .enter:
                     _ = try Self.runCLI(["terminal", "send", "--terminal", handle, "--enter", "--json"])
                 case .esc, .up, .down:
@@ -119,6 +107,10 @@ public final class OrcaBridge: ObservableObject {
                 NSLog("DialDeck: Orca action \(action) failed: \(error.localizedDescription)")
             }
         }
+    }
+
+    private static func activateOrca() {
+        NSRunningApplication.runningApplications(withBundleIdentifier: orcaBundleID).first?.activate()
     }
 
     private struct Snapshot {

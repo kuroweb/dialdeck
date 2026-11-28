@@ -5,16 +5,14 @@ import SwiftUI
 /// The menu bar menu: what reaches the device, the settings window, and launch at login.
 struct MenuContent: View {
     @ObservedObject var link: DeviceLink
-    @ObservedObject var herdr: HerdrBridge
     @ObservedObject var orca: OrcaBridge
-    @ObservedObject var agentSource: AgentSourceController
     @ObservedObject var usage: UsageMonitor
     @Environment(\.openSettings) private var openSettings
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some View {
         Text(deviceText)
-        Text(agentSourceText)
+        Text(orcaText)
         Text(usageText)
         Divider()
         Button("Settings…") {
@@ -40,20 +38,11 @@ struct MenuContent: View {
         }
     }
 
-    private var agentSourceText: String {
-        switch agentSource.source {
-        case .herdr:
-            switch herdr.state {
-            case .starting: "herdr: starting"
-            case .running(let agents): "herdr: \(agents) agents"
-            case .unavailable(let message): "herdr: \(message)"
-            }
-        case .orca:
-            switch orca.state {
-            case .starting: "Orca: starting"
-            case .running(let agents): "Orca: \(agents) agents"
-            case .unavailable(let message): "Orca: \(message)"
-            }
+    private var orcaText: String {
+        switch orca.state {
+        case .starting: "Orca: starting"
+        case .running(let agents): "Orca: \(agents) agents"
+        case .unavailable(let message): "Orca: \(message)"
         }
     }
 

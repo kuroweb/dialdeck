@@ -29,7 +29,7 @@ public struct AgentSummary: Equatable, Sendable {
     }
 
     public var status: Status
-    public var id: String       // short agent-host ID used to route device actions
+    public var id: String       // short opaque ID that maps back to an Orca terminal
     public var title: String
     public var detail: String   // what a blocked agent is asking
 

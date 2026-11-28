@@ -12,6 +12,3 @@ bool config_service_send_action(int action, const char *agent_id);
 
 // Tell the Mac app the usage-source mask changed on the device. Returns false when no host is connected.
 bool config_service_notify_usage_sources(void);
-
-// Tell the Mac app the agent-host source changed on the device. Returns false when no host is connected.
-bool config_service_notify_agent_host(void);

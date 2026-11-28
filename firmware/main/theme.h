@@ -2,7 +2,7 @@
 // instead of LVGL palettes, fonts or coordinates directly, so they stay consistent.
 //
 // Palette taken from the deck: blue-grey for buttons and rows, teal for anything selected or
-// active, white text on black, and the herdr status colors used by the Raycast extension.
+// active, white text on black, and agent status colors.
 #pragma once
 
 #include "lvgl.h"

@@ -30,7 +30,7 @@ typedef struct {
 
 // What the device asks the Mac app to do with an agent.
 typedef enum {
-    AGENT_ACTION_FOCUS = 1,   // focus it in herdr and bring the terminal to the front
+    AGENT_ACTION_FOCUS = 1,   // switch Orca to its terminal and bring Orca to the front
     AGENT_ACTION_ENTER,
     AGENT_ACTION_ESC,
     AGENT_ACTION_UP,
