@@ -70,7 +70,9 @@ Mac アプリが Orca の agent の一覧を丸ごと書き込む。一覧が変
 | 1 + n | タイトル（Orca の `taskTitle`、`displayName`、`conversationName`、`prompt`、`agentType` の順で最初にあるものの 1 行目）。UTF-8、最大 95 バイト |
 | 1 + n | 詳細。paired server の agent は 1 行目に server の名前。続けて、blocked の agent が聞いていること（terminal の画面の最後の 4 行。チャットは待っているツールか最後の返答）。UTF-8、最大 159 バイト。どちらも無ければ空 |
 
-文字の途中で切らない。1 ページが 512 バイトを超えるときは、先に聞いていることを短くする。形式が崩れていれば `Value Not Allowed` で拒否し、前の一覧のまま変えない。
+文字の途中で切らない。1 ページが 512 バイトを超えるときは、先に詳細を短くし、それでも超えればタイトルを最短 32 バイトまで短くする。形式が崩れていれば `Value Not Allowed` で拒否し、前の一覧のまま変えない。拒否されたら、Mac アプリは次の取得で一覧を全ページ送り直す。
+
+状態は Orca の `worktree ps` の `state` から決める。`blocked`（権限の確認など）と `waiting`（ユーザーへの質問）は blocked、`working` は working。`done` は、ワークスペースが未読（`unread`）なら done、既読なら idle。Orca は終わったチャットを閉じるまで done のまま残すので、既読のものまで done にすると、ステータスバーの件数（blocked と done の数）が膨らむ。それ以外は unknown。
 
 ## usage（書き込み、暗号化必須）
 

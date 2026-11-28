@@ -36,6 +36,8 @@ public final class DeviceLink: NSObject, ObservableObject {
 
     /// Called when the device asks Orca to act on an agent.
     public var onAgentAction: ((AgentAction, String) -> Void)?
+    /// Called when the device refuses a page of the agent list.
+    public var onAgentsWriteFailed: (() -> Void)?
     /// Called when the device asks to show the next usage provider (its center was tapped).
     public var onNextUsage: (() -> Void)?
     /// Called when the device changes which usage sources are enabled (protocol 5).
@@ -259,7 +261,10 @@ extension DeviceLink: CBPeripheralDelegate {
             if characteristic.uuid == Self.agentsUUID || characteristic.uuid == Self.usageUUID
                 || characteristic.uuid == Self.usageSourcesUUID {
                 // A refused value is replaced by the next one; it must not break the editor.
-                if let error { NSLog("DialDeck: \(characteristic.uuid) write failed: \(error.localizedDescription)") }
+                if let error {
+                    NSLog("DialDeck: \(characteristic.uuid) write failed: \(error.localizedDescription)")
+                    if characteristic.uuid == Self.agentsUUID { onAgentsWriteFailed?() }
+                }
                 return
             }
             if characteristic.uuid == Self.settingsUUID {

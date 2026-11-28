@@ -60,6 +60,8 @@ public final class OrcaBridge: ObservableObject {
     public init(link: DeviceLink) {
         self.link = link
         link.onAgentAction = { [weak self] action, id in self?.perform(action, on: id) }
+        // A refused page leaves the device on its old list; send the whole list again next poll.
+        link.onAgentsWriteFailed = { [weak self] in self?.lastSent = nil }
     }
 
     public func start() {
@@ -179,7 +181,10 @@ public final class OrcaBridge: ObservableObject {
     /// Focus reveals the agent's tab in Orca, on whichever host it runs; key actions are sent as
     /// terminal input, which chats do not take.
     private func perform(_ action: AgentAction, on id: String) {
-        guard let target = targetsByID[id] else { return }
+        guard let target = targetsByID[id] else {
+            NSLog("DialDeck: the device asked for agent \(id), which is no longer listed")
+            return
+        }
         let scope = target.environment.map { ["--environment", $0] } ?? []
         Task.detached {
             do {
@@ -256,7 +261,8 @@ public final class OrcaBridge: ObservableObject {
                     target.tabID = String(paneKey[..<colon])
                     target.leafID = String(paneKey[paneKey.index(after: colon)...])
                 }
-                let status = AgentSummary.Status(agentState: entry["state"] as? String)
+                let status = AgentSummary.Status(orcaState: entry["state"] as? String,
+                                                 unread: worktree["unread"] as? Bool == true)
                 let stateStartedAt = entry["stateStartedAt"] as? Int
                 var detail = ""
                 if status == .blocked, let handle = terminal?.handle {
@@ -335,13 +341,23 @@ public final class OrcaBridge: ObservableObject {
             const [client, params] = process.argv.slice(1)
             const { RuntimeClient } = require(client)
             new RuntimeClient(undefined, 8000, null, null).call('terminal.reveal', JSON.parse(params))
-              .then(r => process.stdout.write(JSON.stringify(r)), () => process.exit(1))
+              .then(r => process.stdout.write(JSON.stringify(r)),
+                    e => process.stdout.write(JSON.stringify({ error: String(e?.message ?? e) })))
             """
-        guard let data = try? run(node, ["-e", script, client.path, paramsText]),
-              let envelope = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let result = envelope["result"] as? [String: Any],
-              let reveal = result["reveal"] as? [String: Any] else { return false }
-        return reveal["navigated"] as? Bool == true
+        let output: Data
+        do {
+            output = try run(node, ["-e", script, client.path, paramsText])
+        } catch {
+            NSLog("DialDeck: Orca reveal of \(tabID) failed: \(error.localizedDescription)")
+            return false
+        }
+        let envelope = (try? JSONSerialization.jsonObject(with: output)) as? [String: Any] ?? [:]
+        let reveal = (envelope["result"] as? [String: Any])?["reveal"] as? [String: Any]
+        guard reveal?["navigated"] as? Bool == true else {
+            NSLog("DialDeck: Orca did not reveal \(tabID): \(String(decoding: output.prefix(300), as: UTF8.self))")
+            return false
+        }
+        return true
     }
 
     /// Run Orca with an argument vector; no shell is involved. The top-level JSON envelope is
