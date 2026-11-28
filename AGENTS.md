@@ -24,7 +24,7 @@ DialDeck の作業メモ。何を作っているかと技術スタックは [REA
 - 無線は BLE ペリフェラルだけにする。Wi-Fi と OTA は入れない。USB は書き込み、ログ、充電。
 - デバイスから Orca には触れない。Orca CLI を使うのは Mac アプリだけ。Mac アプリは BLE をスキャンせず、ペアリング済みで接続中の DialDeck を使う。
 - ピン配置と `firmware/main/lcd_init_cmds.h` を、出典を確認せずに変えない。初期化列は v2.2.12 の `base/core.yaml` から起こしたもの。
-- 画面を足すときは `screen_def_t` を作り、`screen.h` に宣言を追加し、`ui.h` の enum、`ui.c` の表、`firmware/main/CMakeLists.txt` の `SRCS` に載せる。見た目は `theme.h` と `widgets.h` を使う。LVGL を触る関数は `lvgl_port_lock` を持って呼ぶ。
+- 画面を足すときは `screen_def_t` を作り、`screen.h` に宣言を追加し、`ui.h` の enum（横の並び順）、`ui.c` の表、`firmware/main/CMakeLists.txt` の `SRCS` に載せる。操作は [docs/ui.md](docs/ui.md) の規則に合わせ、変えたら ui.md も直す。見た目は `theme.h` と `widgets.h` を使う。LVGL を触る関数は `lvgl_port_lock` を持って呼ぶ。
 - GATT のバイト列を変えたら、ファーム、Mac、`docs/config-protocol.md` を同じ変更で直す。互換の無い変更はプロトコル版（`PROTOCOL_VERSION` と `supportedProtocol`）を上げ、版の履歴に書く。
 - HID の report map を変えると、ペアリング済みの Mac は古い構成を覚えたままになる。再ペアリングが要ることを [docs/hardware-notes.md](docs/hardware-notes.md) に沿って残す。
 - `CONFIG_BT_NIMBLE_MAX_CCCDS`、`CONFIG_BT_NIMBLE_MAX_BONDS`、`CONFIG_ESP_MAIN_TASK_STACK_SIZE` を、hardware-notes を読まずに下げない。

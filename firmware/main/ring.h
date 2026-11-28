@@ -15,7 +15,7 @@
 #define RING_CENTER    160   // center item diameter
 
 // Place `obj` at ring position `slot` (0-7), `radius` from the ring center, clockwise from the
-// top. Offset by half a step so no item sits right under the pull-down edge or the status bar.
+// top. Offset by half a step so no item sits right under the status bar or the screen dots.
 static inline void ring_place_at(lv_obj_t *obj, int slot, int radius)
 {
     const float a = 2 * (float)M_PI / RING_SLOTS * (slot + 0.5f);

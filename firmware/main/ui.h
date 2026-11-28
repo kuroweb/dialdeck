@@ -4,13 +4,12 @@
 
 #include "lvgl.h"
 
-// Screens in menu order. Screens without a menu name (see screen.h) come after the menu's.
+// Screens in the order a horizontal swipe walks through them, left to right.
 typedef enum {
+    UI_SCREEN_DECK,
     UI_SCREEN_HOME,
     UI_SCREEN_TOUCHPAD,
-    UI_SCREEN_DECK,
     UI_SCREEN_SETTINGS,
-    UI_SCREEN_MENU,     // pulled down from the top of any other screen
     UI_SCREEN_COUNT,
 } ui_screen_t;
 
@@ -19,13 +18,8 @@ void ui_create(void);
 
 ui_screen_t ui_active(void);
 
-// Switch to another screen. Call with the LVGL lock held.
-void ui_show(ui_screen_t screen);
-
-// True if a touch starting at p may pull down the menu rather than being input for the screen.
-bool ui_is_pull_down_start(lv_point_t p);
-
-// True if a touch starting at p may switch to the previous or next function.
+// True if a touch starting at p may be a horizontal swipe to the next screen rather than input
+// for the touchpad, which only gives up the left and right edges.
 bool ui_is_side_swipe_start(lv_point_t p);
 
 // Feed knob detents to the active screen. Call with the LVGL lock held.

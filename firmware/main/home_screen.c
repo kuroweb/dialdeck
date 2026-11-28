@@ -1,6 +1,7 @@
-// The home screen: pages turned by the knob or a vertical swipe. The first page sums up the Orca
-// agents of every host the Mac app reads, by state; each following page shows one coding agent's
-// plan usage. Both draw a gauge open at the bottom, where the page dots sit.
+// The home screen: pages stacked top to bottom, turned by the knob or a vertical swipe, with a
+// column of page dots on the right. The first page sums up the Orca agents of every host the Mac
+// app reads, by state; each following page shows one coding agent's plan usage. Both draw a gauge
+// open at the bottom, where the shell's screen dots sit.
 #include "home_screen.h"
 
 #include <stdio.h>
@@ -22,6 +23,7 @@
 #define SEGMENT_GAP    3     // degrees between the summary's segments
 #define HOST_ROWS      3
 #define FONT_NUMBER    (&lv_font_montserrat_40)
+#define PAGER_X        (-6)  // from the right edge, between the gauge and the rim
 
 static lv_obj_t *s_pages[PAGES];
 static lv_obj_t *s_pager;
@@ -325,11 +327,7 @@ static void refresh_pages(void)
     }
 
     lv_obj_set_hidden(s_pager, s_page_count < 2);
-    for (int i = 0; i < PAGES; i++) {
-        lv_obj_t *dot = lv_obj_get_child(s_pager, i);
-        lv_obj_set_hidden(dot, i >= s_page_count);
-        lv_obj_set_style_bg_color(dot, i == s_page ? theme_text() : theme_button(), 0);
-    }
+    widget_dots_set(s_pager, s_page_count, s_page);
 }
 
 // Run on the NimBLE host task when the Mac app sends new values.
@@ -356,21 +354,9 @@ static void home_create(lv_obj_t *scr)
         usage_page_create(s_pages[1 + i], &s_usage[i]);
     }
 
-    // A row of dots in the gauge's gap, one per page.
-    s_pager = lv_obj_create(scr);
-    lv_obj_remove_style_all(s_pager);
-    lv_obj_set_size(s_pager, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(s_pager, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(s_pager, 8, 0);
-    lv_obj_set_clickable(s_pager, false);
-    lv_obj_align(s_pager, LV_ALIGN_BOTTOM_MID, 0, -30);
-    for (int i = 0; i < PAGES; i++) {
-        lv_obj_t *dot = lv_obj_create(s_pager);
-        lv_obj_remove_style_all(dot);
-        lv_obj_set_size(dot, 7, 7);
-        lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
-        lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
-    }
+    // A column of dots, one per page: the pages are stacked, so a vertical swipe turns them.
+    s_pager = widget_dots(scr, PAGES, LV_FLEX_FLOW_COLUMN);
+    lv_obj_align(s_pager, LV_ALIGN_RIGHT_MID, PAGER_X, RING_OFFSET_Y);
 
     // The Mac app may have sent values before the UI existed.
     refresh_summary();
@@ -379,13 +365,14 @@ static void home_create(lv_obj_t *scr)
     usage_on_change(on_usage_change);
 }
 
-// Wraps around: past the last page comes the first again.
+// Stops at the first and the last page, like the dots.
 static void home_page(int delta)
 {
-    if (s_page_count < 2) {
+    const int page = s_page + delta;
+    if (page < 0 || page >= s_page_count) {
         return;
     }
-    s_page = ((s_page + delta) % s_page_count + s_page_count) % s_page_count;
+    s_page = page;
     refresh_pages();
 }
 
@@ -395,8 +382,6 @@ static void home_knob(int detents)
 }
 
 const screen_def_t home_screen = {
-    .name = "Home",
-    .icon = LV_SYMBOL_HOME,
     .create = home_create,
     .knob = home_knob,
     .page = home_page,

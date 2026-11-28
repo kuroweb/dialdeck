@@ -57,8 +57,6 @@ static void knob(int detents)
 }
 
 const screen_def_t deck_screen = {
-    .name = "Deck",
-    .icon = LV_SYMBOL_KEYBOARD,
     .create = create,
     .knob = knob,
 };

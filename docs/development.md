@@ -11,6 +11,7 @@
 | ピン、液晶、ノブ、タッチ、電池 | [hardware-notes.md](hardware-notes.md) |
 | BLE GATT | [config-protocol.md](config-protocol.md) |
 | ファイルと通信の構成 | [architecture.md](architecture.md) |
+| デバイスの画面と操作 | [ui.md](ui.md) |
 | エディタの診断 | [editor.md](editor.md) |
 
 作業前後の変更は `git status --short` で確認する。コミットは依頼されたときに行う。

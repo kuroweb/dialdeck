@@ -34,7 +34,7 @@ flowchart LR
 
 ## ファームウェア
 
-ESP-IDF v6.1。アプリは `firmware/main`。画面は `screen_def_t`（`screen.h`）で、切り替えとメニューは `ui.c`。見た目は `theme.h`、`widgets.h`、`ring.h`。
+ESP-IDF v6.1。アプリは `firmware/main`。画面は `screen_def_t`（`screen.h`）で、横に並べて切り替えるのは `ui.c`。見た目は `theme.h`、`widgets.h`、`ring.h`。操作の規則と画面の遷移は [ui.md](ui.md)。
 
 | ファイル | 役割 |
 | --- | --- |
@@ -42,13 +42,13 @@ ESP-IDF v6.1。アプリは `firmware/main`。画面は `screen_def_t`（`screen
 | `display.c` | 液晶 ST77916、タッチ CST816、LVGL、明るさ、無操作時の液晶休止と自動 Light Sleep |
 | `lcd_init_cmds.h` | 液晶の初期化列。出典は上流 v2.2.12 |
 | `knob.c` | ノブの目盛り |
-| `touchpad.c` | 画面をマウスにするジェスチャ |
+| `touchpad.c`, `touchpad_screen.c` | 画面をマウスにするジェスチャ。左右の端は画面の切り替えに残す |
 | `ble_hid.c` | BLE HID と、今話すホストの切り替え |
 | `host_slots.c` | ペアリングしたホスト。最大 3 |
-| `deck_config.c`, `deck_screen.c` | ボタン 9 個。中央と、上から時計回り |
-| `settings.c`, `settings_screen.c` | 左のサイドメニューで分類を選ぶ。右側で使用量を出す agent、タッチパッド、スクロール、画面、Bluetooth を設定し、Battery で残量・電圧・給電状態を確認する |
+| `deck_config.c`, `deck_screen.c` | ボタン 9 個。中央と、上から時計回り。ノブは音量 |
+| `settings.c`, `settings_screen.c` | 1 本の一覧。使用量を出す agent、Bluetooth、画面、タッチパッドとスクロールを設定し、Battery で残量・電圧・給電状態を確認する。ノブでフォーカスを動かし、タップで切り替えや編集をする |
 | `config_service.c` | GATT |
-| `home_screen.c` | ホーム画面。ノブか縦スワイプでページを送る。1 ページ目は agent の状態別の件数、2 ページ目以降は agent ごとの使用量 |
+| `home_screen.c` | ホーム画面。ノブか縦スワイプでページを送り、右端の縦の点で位置を示す。1 ページ目は agent の状態別の件数、2 ページ目以降は agent ごとの使用量 |
 | `summary.c` | Mac から受け取った、ホストごとの agent の状態別の件数 |
 | `usage.c` | Mac から受け取った、有効な agent のプランの使用量 |
 | `battery.c` | 電池残量 |

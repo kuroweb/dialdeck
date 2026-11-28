@@ -1,30 +1,21 @@
-// Device settings grouped by function. Tap a value row to select it, then turn the knob to change it.
+// Device settings in one list, grouped under headers. The row in the middle of the screen has the
+// focus: the knob moves it down and up the list, and a drag scrolls the list. A tap acts on the
+// row it lands on: a switch flips, a host is picked, and a value row starts editing, so the knob
+// changes the value until the next tap. Holding a host row pairs a new Mac in that slot.
 #include <stddef.h>
+#include <string.h>
 
 #include "battery.h"
 #include "ble_hid.h"
+#include "config_service.h"
 #include "display.h"
 #include "esp_lvgl_port.h"
 #include "host_slots.h"
 #include "screen.h"
-#include "config_service.h"
 #include "settings.h"
 #include "theme.h"
 #include "usage_sources.h"
 #include "widgets.h"
-
-typedef enum {
-    GROUP_USAGE,
-    GROUP_BATTERY,
-    GROUP_BLUETOOTH,
-    GROUP_DISPLAY,
-    GROUP_TRACKPAD,
-    GROUP_COUNT,
-} setting_group_t;
-
-static const char *const s_group_names[GROUP_COUNT] = {
-    "Usage", "Battery", "Bluetooth", "Display", "TrackPad",
-};
 
 typedef enum {
     FMT_X100,
@@ -36,85 +27,74 @@ typedef enum {
 
 typedef struct {
     const char *name;
-    setting_group_t group;
     size_t offset;   // field in settings_t; its range comes from settings_range()
     int step;
     item_format_t format;
 } item_t;
 
-static const item_t s_items[] = {
-    { "Pointer speed",  GROUP_TRACKPAD, offsetof(settings_t, pointer_gain),     25, FMT_X100 },
-    { "Acceleration",   GROUP_TRACKPAD, offsetof(settings_t, pointer_accel),    5,  FMT_X100 },
-    { "Max speed",      GROUP_TRACKPAD, offsetof(settings_t, pointer_gain_max), 50, FMT_X100 },
-    { "Scroll step",    GROUP_TRACKPAD, offsetof(settings_t, scroll_step),      1,  FMT_INT },
-    { "Scroll dir",     GROUP_TRACKPAD, offsetof(settings_t, scroll_reverse),   1,  FMT_DIRECTION },
-    { "Brightness",     GROUP_DISPLAY, offsetof(settings_t, brightness),       1,  FMT_PERCENT },
-    { "Sleep after",    GROUP_DISPLAY, 0,                                      1,  FMT_SLEEP_TIMEOUT },
+static const item_t s_display_items[] = {
+    { "Brightness",     offsetof(settings_t, brightness),       1,  FMT_PERCENT },
+    { "Sleep after",    0,                                      1,  FMT_SLEEP_TIMEOUT },
 };
-#define ITEM_COUNT  (sizeof(s_items) / sizeof(s_items[0]))
+
+static const item_t s_touchpad_items[] = {
+    { "Pointer speed",  offsetof(settings_t, pointer_gain),     25, FMT_X100 },
+    { "Acceleration",   offsetof(settings_t, pointer_accel),    5,  FMT_X100 },
+    { "Max speed",      offsetof(settings_t, pointer_gain_max), 50, FMT_X100 },
+    { "Scroll step",    offsetof(settings_t, scroll_step),      1,  FMT_INT },
+    { "Scroll dir",     offsetof(settings_t, scroll_reverse),   1,  FMT_DIRECTION },
+};
+
+#define ARRAY_LEN(a)  (sizeof(a) / sizeof((a)[0]))
 
 static const int s_sleep_timeout_values[] = { 0, 15, 30, 60, 120, 300, 600, 900, 1800 };
-
-static lv_obj_t *s_rows[ITEM_COUNT];
-static lv_obj_t *s_values[ITEM_COUNT];
-static lv_obj_t *s_bars[ITEM_COUNT];
-static lv_obj_t *s_group_rows[GROUP_COUNT];
-static lv_obj_t *s_group_title;
-static lv_obj_t *s_list;
-static lv_obj_t *s_host_rows[HOST_SLOT_COUNT];
-static lv_obj_t *s_host_states[HOST_SLOT_COUNT];
-static lv_obj_t *s_host_dots[HOST_SLOT_COUNT];
-static lv_obj_t *s_battery_level;
-static lv_obj_t *s_battery_voltage;
-static lv_obj_t *s_battery_power;
-static lv_obj_t *s_usage_rows[USAGE_SOURCE_COUNT];
-static lv_obj_t *s_usage_switches[USAGE_SOURCE_COUNT];
 static const char *const s_usage_names[USAGE_SOURCE_COUNT] = { "Claude", "Codex", "Cursor" };
-static int s_selected;
-static setting_group_t s_group;
-static lv_obj_t *s_sidebar;
 
-// Left column: groups at 30 px + 6 px gap; scroll when they do not fit the round screen.
-#define SIDEBAR_ROW_HEIGHT  30
-#define SIDEBAR_ROW_GAP     6
-#define SIDEBAR_VIEW_HEIGHT 186
-#define DETAIL_VIEW_HEIGHT  192
+typedef enum {
+    ROW_USAGE,     // switch for a usage source
+    ROW_HOST,      // Bluetooth host slot
+    ROW_VALUE,     // number or choice changed with the knob
+    ROW_BATTERY,   // read-only
+} row_kind_t;
 
-static void refresh_usage_sources(void);
-static void on_usage_switch(lv_event_t *e);
-static void scroll_group_into_view(setting_group_t group);
-static bool group_uses_value_knob(void);
+typedef enum {
+    BATTERY_LEVEL,
+    BATTERY_VOLTAGE,
+    BATTERY_POWER,
+    BATTERY_ROWS,
+} battery_row_t;
 
-static void style_detail_row(lv_obj_t *row, bool clickable)
-{
-    lv_obj_set_style_radius(row, 0, 0);
-    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(row, 1, 0);
-    lv_obj_set_style_border_color(row, theme_button_dim(), 0);
-    lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
-    lv_obj_set_style_pad_hor(row, 10, 0);
-    lv_obj_set_clickable(row, clickable);
-}
+typedef struct {
+    row_kind_t kind;
+    int index;             // usage source, host slot or battery row
+    const item_t *item;    // ROW_VALUE only
+    lv_obj_t *obj;
+    lv_obj_t *value;       // label on the right, or the switch of a usage row
+    lv_obj_t *bar;         // numeric values only
+    lv_obj_t *dot;         // host rows: marks the host DialDeck talks to
+} row_t;
 
-static void set_detail_selected(lv_obj_t *row, bool selected)
-{
-    lv_obj_set_style_bg_color(row, theme_accent(), 0);
-    lv_obj_set_style_bg_opa(row, selected ? LV_OPA_20 : LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_color(row, selected ? theme_accent_text() : theme_button_dim(), 0);
-    lv_obj_set_style_border_width(row, selected ? 3 : 1, 0);
-    lv_obj_set_style_border_side(row, selected ? LV_BORDER_SIDE_LEFT : LV_BORDER_SIDE_BOTTOM, 0);
-}
+#define MAX_ROWS  (USAGE_SOURCE_COUNT + HOST_SLOT_COUNT + ARRAY_LEN(s_display_items) + \
+                   ARRAY_LEN(s_touchpad_items) + BATTERY_ROWS)
 
-static int32_t *item_value(const item_t *item)
-{
-    return (int32_t *)((char *)settings() + item->offset);
-}
+#define LIST_WIDTH    250
+#define LIST_HEIGHT   232
+#define LIST_Y        8     // below the screen center, clear of the status bar
+#define ROW_HEIGHT    40
+#define VALUE_HEIGHT  48    // rows with a bar under the value
+#define HEADER_HEIGHT 30
+
+static row_t s_rows[MAX_ROWS];
+static int s_row_count;
+static int s_focus;
+static bool s_editing;
+static bool s_scrolling_to_focus;   // our own scroll; its SCROLL_END must not move the focus
+static lv_obj_t *s_list;
 
 static int sleep_timeout_index(void)
 {
     const int timeout = settings_sleep_timeout();
-    const int count = sizeof(s_sleep_timeout_values) / sizeof(s_sleep_timeout_values[0]);
-    for (int i = 0; i < count; i++) {
+    for (int i = 0; i < (int)ARRAY_LEN(s_sleep_timeout_values); i++) {
         if (s_sleep_timeout_values[i] == timeout) {
             return i;
         }
@@ -122,12 +102,22 @@ static int sleep_timeout_index(void)
     return 2;
 }
 
-static void render_value(int i)
+static int32_t *item_value(const item_t *item)
 {
-    if (s_values[i] == NULL) {
-        return;
+    return (int32_t *)((char *)settings() + item->offset);
+}
+
+// LVGL redraws a label on every set, so the 200 ms refresh only touches text that changed.
+static void set_text(lv_obj_t *label, const char *text)
+{
+    if (strcmp(lv_label_get_text(label), text) != 0) {
+        lv_label_set_text(label, text);
     }
-    const item_t *item = &s_items[i];
+}
+
+static void render_value(const row_t *row)
+{
+    const item_t *item = row->item;
     const int v = item->format == FMT_SLEEP_TIMEOUT ? settings_sleep_timeout() : (int)*item_value(item);
     char text[16];
     switch (item->format) {
@@ -153,187 +143,49 @@ static void render_value(int i)
         }
         break;
     }
-    lv_label_set_text(s_values[i], text);
-    if (s_bars[i] != NULL) {
-        lv_bar_set_value(s_bars[i], v, LV_ANIM_OFF);
+    set_text(row->value, text);
+    if (row->bar != NULL) {
+        lv_bar_set_value(row->bar, v, LV_ANIM_OFF);
     }
 }
 
-static void select_row(int i)
+static void refresh_values(void)
 {
-    s_selected = i;
-    for (int row = 0; row < ITEM_COUNT; row++) {
-        if (s_rows[row] != NULL) {
-            set_detail_selected(s_rows[row], row == i);
+    for (int i = 0; i < s_row_count; i++) {
+        if (s_rows[i].kind == ROW_VALUE) {
+            render_value(&s_rows[i]);
         }
     }
-    if (i >= 0 && i < ITEM_COUNT && s_rows[i] != NULL) {
-        lv_obj_scroll_to_view(s_rows[i], LV_ANIM_OFF);
-    }
 }
 
-static void on_row(lv_event_t *e)
+static void refresh_usage_sources(void)
 {
-    const int index = (int)(intptr_t)lv_event_get_user_data(e);
-    select_row(index);
-}
-
-static void refresh_hosts(void);
-static void refresh_battery(void);
-static void on_host_tap(lv_event_t *e);
-static void on_host_hold(lv_event_t *e);
-
-static void show_group(setting_group_t group)
-{
-    const bool new_group = group != s_group;
-    s_group = group;
-    s_battery_level = NULL;
-    s_battery_voltage = NULL;
-    s_battery_power = NULL;
-    for (int i = 0; i < ITEM_COUNT; i++) {
-        s_rows[i] = NULL;
-        s_values[i] = NULL;
-        s_bars[i] = NULL;
-    }
-    s_selected = -1;
-    for (int i = 0; i < HOST_SLOT_COUNT; i++) {
-        s_host_rows[i] = NULL;
-        s_host_states[i] = NULL;
-        s_host_dots[i] = NULL;
-    }
-    for (int i = 0; i < USAGE_SOURCE_COUNT; i++) {
-        s_usage_rows[i] = NULL;
-        s_usage_switches[i] = NULL;
-    }
-
-    for (int i = 0; i < GROUP_COUNT; i++) {
-        lv_obj_set_style_border_width(s_group_rows[i], i == group ? 3 : 0, 0);
-        lv_obj_set_style_text_color(lv_obj_get_child(s_group_rows[i], 0),
-                                    i == group ? theme_text() : theme_text_muted(), 0);
-    }
-    lv_label_set_text(s_group_title, s_group_names[group]);
-    scroll_group_into_view(group);
-
-    lv_obj_clean(s_list);
-    if (new_group && s_list != NULL) {
-        lv_obj_scroll_to_y(s_list, 0, LV_ANIM_OFF);
-    }
-    if (group == GROUP_BATTERY) {
-        lv_obj_t *level = widget_row(s_list, "Level", &s_battery_level, NULL, 0, NULL);
-        lv_obj_t *voltage = widget_row(s_list, "Voltage", &s_battery_voltage, NULL, 0, NULL);
-        lv_obj_t *power = widget_row(s_list, "Power", &s_battery_power, NULL, 0, NULL);
-        style_detail_row(level, false);
-        style_detail_row(voltage, false);
-        style_detail_row(power, false);
-        lv_obj_set_height(level, 42);
-        lv_obj_set_height(voltage, 42);
-        lv_obj_set_style_text_font(s_battery_level, THEME_FONT_TITLE, 0);
-        lv_obj_set_style_text_font(s_battery_voltage, THEME_FONT_TITLE, 0);
-        refresh_battery();
-        return;
-    }
-    if (group == GROUP_BLUETOOTH) {
-        for (int i = 0; i < HOST_SLOT_COUNT; i++) {
-            char label[24];
-            lv_snprintf(label, sizeof(label), LV_SYMBOL_BLUETOOTH "  Host %d", i + 1);
-            s_host_rows[i] = widget_row(s_list, label, &s_host_states[i], on_host_tap,
-                                        LV_EVENT_SHORT_CLICKED, (void *)(intptr_t)i);
-            style_detail_row(s_host_rows[i], true);
-            s_host_dots[i] = lv_obj_create(s_host_rows[i]);
-            lv_obj_remove_style_all(s_host_dots[i]);
-            lv_obj_set_size(s_host_dots[i], 6, 6);
-            lv_obj_set_style_radius(s_host_dots[i], LV_RADIUS_CIRCLE, 0);
-            lv_obj_set_style_bg_opa(s_host_dots[i], LV_OPA_COVER, 0);
-            lv_obj_set_style_bg_color(s_host_dots[i], theme_accent_text(), 0);
-            lv_obj_set_clickable(s_host_dots[i], false);
-            lv_obj_align(s_host_dots[i], LV_ALIGN_LEFT_MID, -7, 0);
-            lv_obj_add_event_cb(s_host_rows[i], on_host_hold, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)i);
+    for (int i = 0; i < s_row_count; i++) {
+        if (s_rows[i].kind == ROW_USAGE) {
+            widget_toggle_set(s_rows[i].value, usage_sources_enabled(s_rows[i].index));
         }
-        refresh_hosts();
-        return;
     }
-    if (group == GROUP_USAGE) {
-        for (int i = 0; i < USAGE_SOURCE_COUNT; i++) {
-            s_usage_rows[i] = widget_toggle_row(s_list, s_usage_names[i], &s_usage_switches[i],
-                                                on_usage_switch, (void *)(intptr_t)i);
-            style_detail_row(s_usage_rows[i], false);
-        }
-        refresh_usage_sources();
-        return;
-    }
-
-    for (int i = 0; i < ITEM_COUNT; i++) {
-        if (s_items[i].group != group) {
-            continue;
-        }
-        s_rows[i] = widget_row(s_list, s_items[i].name, &s_values[i], on_row, LV_EVENT_SHORT_CLICKED,
-                               (void *)(intptr_t)i);
-        style_detail_row(s_rows[i], true);
-        lv_obj_set_scroll_dir(s_rows[i], LV_DIR_NONE);
-        const bool numeric = s_items[i].format == FMT_X100 || s_items[i].format == FMT_INT ||
-                             s_items[i].format == FMT_PERCENT;
-        if (numeric) {
-            lv_obj_set_height(s_rows[i], 48);
-            lv_obj_align(lv_obj_get_child(s_rows[i], 0), LV_ALIGN_TOP_LEFT, 0, 5);
-            lv_obj_align(s_values[i], LV_ALIGN_TOP_RIGHT, 0, 5);
-            s_bars[i] = lv_bar_create(s_rows[i]);
-            lv_obj_set_size(s_bars[i], 166, 3);
-            lv_obj_align(s_bars[i], LV_ALIGN_BOTTOM_MID, 0, -7);
-            lv_obj_set_style_radius(s_bars[i], 0, LV_PART_MAIN);
-            lv_obj_set_style_radius(s_bars[i], 0, LV_PART_INDICATOR);
-            lv_obj_set_style_bg_color(s_bars[i], theme_button(), LV_PART_MAIN);
-            lv_obj_set_style_bg_color(s_bars[i], theme_accent_text(), LV_PART_INDICATOR);
-            lv_obj_set_clickable(s_bars[i], false);
-            int min, max;
-            settings_range(s_items[i].offset, &min, &max);
-            lv_bar_set_range(s_bars[i], min, max);
-        }
-        set_detail_selected(s_rows[i], i == s_selected);
-        render_value(i);
-    }
-}
-
-static void scroll_group_into_view(setting_group_t group)
-{
-    if (s_sidebar == NULL || s_group_rows[group] == NULL) {
-        return;
-    }
-    lv_obj_scroll_to_view(s_group_rows[group], LV_ANIM_OFF);
-}
-
-static bool group_uses_value_knob(void)
-{
-    return s_group == GROUP_TRACKPAD || s_group == GROUP_DISPLAY;
-}
-
-static void on_group(lv_event_t *e)
-{
-    const setting_group_t group = (setting_group_t)(intptr_t)lv_event_get_user_data(e);
-    if (group == s_group) {
-        select_row(-1);
-        return;
-    }
-    show_group(group);
 }
 
 static void refresh_hosts(void)
 {
     const int active = ble_hid_host();
     const ble_hid_state_t state = ble_hid_state();
-    for (int i = 0; i < HOST_SLOT_COUNT; i++) {
-        if (s_host_rows[i] == NULL) {
+    for (int i = 0; i < s_row_count; i++) {
+        const row_t *row = &s_rows[i];
+        if (row->kind != ROW_HOST) {
             continue;
         }
         const char *text = "Empty";
-        if (i == active) {
+        if (row->index == active) {
             text = state == BLE_HID_STATE_CONNECTED ? "Connected"
                    : state == BLE_HID_STATE_PAIRING ? "Pairing..."
                    : "Waiting";
-        } else if (ble_hid_host_paired(i)) {
+        } else if (ble_hid_host_paired(row->index)) {
             text = "Paired";
         }
-        lv_label_set_text(s_host_states[i], text);
-        lv_obj_set_hidden(s_host_dots[i], i != active);
+        set_text(row->value, text);
+        lv_obj_set_hidden(row->dot, row->index != active);
     }
 }
 
@@ -342,75 +194,136 @@ static void refresh_battery(void)
     const bool external = battery_charging();
     const int percent = battery_percent();
     const int mv = battery_voltage_mv();
+    char text[BATTERY_ROWS][16];
     if (external || percent < 0) {
-        lv_label_set_text(s_battery_level, "--");
+        strlcpy(text[BATTERY_LEVEL], "--", sizeof(text[0]));
     } else {
-        lv_label_set_text_fmt(s_battery_level, "%d%%", percent);
+        lv_snprintf(text[BATTERY_LEVEL], sizeof(text[0]), "%d%%", percent);
     }
     if (mv < 0) {
-        lv_label_set_text(s_battery_voltage, "--");
+        strlcpy(text[BATTERY_VOLTAGE], "--", sizeof(text[0]));
     } else {
-        lv_label_set_text_fmt(s_battery_voltage, "%d.%03dV", mv / 1000, mv % 1000);
+        lv_snprintf(text[BATTERY_VOLTAGE], sizeof(text[0]), "%d.%03dV", mv / 1000, mv % 1000);
     }
-    lv_label_set_text(s_battery_power, mv < 0 ? "--" : external ? "External" : "Battery");
-}
-
-static void refresh_usage_sources(void)
-{
-    for (int i = 0; i < USAGE_SOURCE_COUNT; i++) {
-        if (s_usage_switches[i] == NULL) {
-            continue;
+    strlcpy(text[BATTERY_POWER], mv < 0 ? "--" : external ? "External" : "Battery", sizeof(text[0]));
+    for (int i = 0; i < s_row_count; i++) {
+        if (s_rows[i].kind == ROW_BATTERY) {
+            set_text(s_rows[i].value, text[s_rows[i].index]);
         }
-        widget_toggle_set(s_usage_switches[i], usage_sources_enabled(i));
     }
 }
 
-static void on_usage_switch(lv_event_t *e)
+// Focused: a filled row. Editing: the accent, with the value in the accent too.
+static void style_rows(void)
+{
+    for (int i = 0; i < s_row_count; i++) {
+        const row_t *row = &s_rows[i];
+        const bool focused = i == s_focus;
+        const bool editing = focused && s_editing;
+        lv_obj_set_style_bg_color(row->obj, editing ? theme_accent() : theme_button_dim(), 0);
+        lv_obj_set_style_bg_opa(row->obj, focused ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_width(row->obj, focused ? 0 : 1, 0);
+        if (row->kind != ROW_USAGE) {
+            lv_obj_set_style_text_color(row->value, editing ? theme_text() : theme_text_muted(), 0);
+        }
+    }
+}
+
+static void focus(int index)
+{
+    if (index < 0) {
+        index = 0;
+    }
+    if (index >= s_row_count) {
+        index = s_row_count - 1;
+    }
+    if (index != s_focus) {
+        s_editing = false;
+    }
+    s_focus = index;
+    style_rows();
+    s_scrolling_to_focus = true;
+    lv_obj_scroll_to_view(s_rows[index].obj, LV_ANIM_OFF);
+    s_scrolling_to_focus = false;
+}
+
+// After a drag, the row the list snapped to the middle takes the focus.
+static void on_scroll_end(lv_event_t *e)
+{
+    LV_UNUSED(e);
+    if (s_scrolling_to_focus || s_row_count == 0) {
+        return;
+    }
+    lv_area_t list;
+    lv_obj_get_coords(s_list, &list);
+    const int middle = (list.y1 + list.y2) / 2;
+    int nearest = s_focus;
+    int best = LV_COORD_MAX;
+    for (int i = 0; i < s_row_count; i++) {
+        lv_area_t a;
+        lv_obj_get_coords(s_rows[i].obj, &a);
+        const int d = LV_ABS((a.y1 + a.y2) / 2 - middle);
+        if (d < best) {
+            best = d;
+            nearest = i;
+        }
+    }
+    if (nearest != s_focus) {
+        s_focus = nearest;
+        s_editing = false;
+        style_rows();
+    }
+}
+
+static void on_row(lv_event_t *e)
 {
     const int index = (int)(intptr_t)lv_event_get_user_data(e);
-    const bool on = widget_toggle_get(lv_event_get_target(e));
-    usage_sources_set_enabled(index, on);
-    config_service_notify_usage_sources();
-}
-
-static void on_host_tap(lv_event_t *e)
-{
-    const int slot = (int)(intptr_t)lv_event_get_user_data(e);
-    if (slot != ble_hid_host() || ble_hid_state() != BLE_HID_STATE_CONNECTED) {
-        ble_hid_select_host(slot);
+    const bool again = index == s_focus;
+    focus(index);
+    const row_t *row = &s_rows[index];
+    switch (row->kind) {
+    case ROW_USAGE: {
+        const bool on = !usage_sources_enabled(row->index);
+        usage_sources_set_enabled(row->index, on);
+        widget_toggle_set(row->value, on);
+        config_service_notify_usage_sources();
+        break;
+    }
+    case ROW_HOST:
+        if (row->index != ble_hid_host() || ble_hid_state() != BLE_HID_STATE_CONNECTED) {
+            ble_hid_select_host(row->index);
+        }
+        refresh_hosts();
+        break;
+    case ROW_VALUE:
+        s_editing = !(again && s_editing);
+        style_rows();
+        break;
+    case ROW_BATTERY:
+        break;
     }
 }
 
 static void on_host_hold(lv_event_t *e)
 {
-    ble_hid_pair_host((int)(intptr_t)lv_event_get_user_data(e));
+    const int index = (int)(intptr_t)lv_event_get_user_data(e);
+    focus(index);
+    ble_hid_pair_host(s_rows[index].index);
+    refresh_hosts();
 }
 
-static void knob(int detents)
+static void change_value(const row_t *row, int detents)
 {
-    if (detents == 0) {
-        return;
-    }
-    if (!group_uses_value_knob() || s_selected < 0) {
-        int group = (int)s_group + detents;
-        while (group < 0) {
-            group += GROUP_COUNT;
-        }
-        show_group((setting_group_t)(group % GROUP_COUNT));
-        return;
-    }
-    const item_t *item = &s_items[s_selected];
+    const item_t *item = row->item;
     if (item->format == FMT_SLEEP_TIMEOUT) {
-        const int count = sizeof(s_sleep_timeout_values) / sizeof(s_sleep_timeout_values[0]);
-        int index = (sleep_timeout_index() + detents) % count;
-        if (index < 0) {
-            index += count;
-        }
+        const int count = ARRAY_LEN(s_sleep_timeout_values);
+        int index = sleep_timeout_index() + detents;
+        index = index < 0 ? 0 : (index >= count ? count - 1 : index);
         const int seconds = s_sleep_timeout_values[index];
         if (seconds != settings_sleep_timeout()) {
             settings_set_sleep_timeout(seconds);
             display_set_sleep_timeout(seconds);
-            render_value(s_selected);
+            render_value(row);
         }
         return;
     }
@@ -426,98 +339,182 @@ static void knob(int detents)
     if (item->offset == offsetof(settings_t, brightness)) {
         display_set_brightness(v);
     }
-    render_value(s_selected);
+    render_value(row);
     settings_changed();
 }
 
-// Runs on the NimBLE host task when the Mac app replaces the settings.
-static void on_usage_sources_change(void)
+static void knob(int detents)
 {
-    lvgl_port_lock(0);
-    const lv_coord_t scroll_y = s_list != NULL ? lv_obj_get_scroll_y(s_list) : 0;
-    refresh_usage_sources();
-    if (s_list != NULL) {
-        lv_obj_scroll_to_y(s_list, scroll_y, LV_ANIM_OFF);
+    if (detents == 0 || s_row_count == 0) {
+        return;
     }
-    lvgl_port_unlock();
+    if (s_editing) {
+        change_value(&s_rows[s_focus], detents);
+    } else {
+        focus(s_focus + detents);
+    }
 }
 
+static void leave(void)
+{
+    if (s_editing) {
+        s_editing = false;
+        style_rows();
+    }
+}
+
+static void header_create(const char *name, const char *hint)
+{
+    lv_obj_t *header = lv_obj_create(s_list);
+    lv_obj_remove_style_all(header);
+    lv_obj_set_size(header, LV_PCT(100), HEADER_HEIGHT);
+    lv_obj_set_style_pad_hor(header, 10, 0);
+    lv_obj_set_clickable(header, false);
+    // Only rows take the focus, so the list never snaps a header to the middle.
+    lv_obj_set_snappable(header, false);
+
+    lv_obj_t *label = lv_label_create(header);
+    lv_label_set_text(label, name);
+    lv_obj_set_style_text_color(label, theme_accent_text(), 0);
+    lv_obj_align(label, LV_ALIGN_BOTTOM_LEFT, 0, -4);
+    if (hint != NULL) {
+        lv_obj_t *h = lv_label_create(header);
+        lv_label_set_text(h, hint);
+        lv_obj_set_style_text_color(h, theme_text_muted(), 0);
+        lv_obj_align(h, LV_ALIGN_BOTTOM_RIGHT, 0, -4);
+    }
+}
+
+static row_t *row_add(row_kind_t kind, int index, const char *name)
+{
+    const int i = s_row_count++;
+    row_t *row = &s_rows[i];
+    row->kind = kind;
+    row->index = index;
+    void *user_data = (void *)(intptr_t)i;
+    if (kind == ROW_USAGE) {
+        row->obj = widget_toggle_row(s_list, name, &row->value, on_row, user_data);
+    } else {
+        row->obj = widget_row(s_list, name, &row->value, on_row, LV_EVENT_SHORT_CLICKED, user_data);
+    }
+    lv_obj_set_height(row->obj, ROW_HEIGHT);
+    lv_obj_set_style_radius(row->obj, ROW_HEIGHT / 2, 0);
+    lv_obj_set_style_pad_hor(row->obj, 16, 0);
+    lv_obj_set_style_border_color(row->obj, theme_button_dim(), 0);
+    lv_obj_set_style_border_side(row->obj, LV_BORDER_SIDE_BOTTOM, 0);
+    lv_obj_set_scroll_dir(row->obj, LV_DIR_NONE);
+    return row;
+}
+
+static void value_rows_add(const item_t *items, int count)
+{
+    for (int i = 0; i < count; i++) {
+        row_t *row = row_add(ROW_VALUE, 0, items[i].name);
+        row->item = &items[i];
+        const item_format_t f = items[i].format;
+        if (f == FMT_X100 || f == FMT_INT || f == FMT_PERCENT) {
+            lv_obj_set_height(row->obj, VALUE_HEIGHT);
+            lv_obj_set_style_radius(row->obj, VALUE_HEIGHT / 2, 0);
+            lv_obj_align(lv_obj_get_child(row->obj, 0), LV_ALIGN_TOP_LEFT, 0, 7);
+            lv_obj_align(row->value, LV_ALIGN_TOP_RIGHT, 0, 7);
+            row->bar = lv_bar_create(row->obj);
+            lv_obj_set_size(row->bar, LIST_WIDTH - 64, 3);
+            lv_obj_align(row->bar, LV_ALIGN_BOTTOM_MID, 0, -9);
+            lv_obj_set_style_bg_color(row->bar, theme_button(), LV_PART_MAIN);
+            lv_obj_set_style_bg_color(row->bar, theme_accent_text(), LV_PART_INDICATOR);
+            lv_obj_set_clickable(row->bar, false);
+            int min, max;
+            settings_range(items[i].offset, &min, &max);
+            lv_bar_set_range(row->bar, min, max);
+        }
+    }
+}
+
+// Runs on the NimBLE host task when the Mac app replaces the settings.
 static void on_settings_change(void)
 {
     lvgl_port_lock(0);
-    const lv_coord_t scroll_y = s_list != NULL ? lv_obj_get_scroll_y(s_list) : 0;
-    for (int i = 0; i < ITEM_COUNT; i++) {
-        render_value(i);
-    }
-    refresh_hosts();
-    if (s_list != NULL) {
-        lv_obj_scroll_to_y(s_list, scroll_y, LV_ANIM_OFF);
-    }
+    refresh_values();
     lvgl_port_unlock();
     display_set_brightness(settings()->brightness);
     display_set_sleep_timeout(settings_sleep_timeout());
 }
 
+static void on_usage_sources_change(void)
+{
+    lvgl_port_lock(0);
+    refresh_usage_sources();
+    lvgl_port_unlock();
+}
+
 static void tick(void)
 {
-    if (s_group == GROUP_BLUETOOTH) {
-        refresh_hosts();
-    } else if (s_group == GROUP_BATTERY) {
-        refresh_battery();
-    }
+    refresh_hosts();
+    refresh_battery();
 }
 
 static void create(lv_obj_t *scr)
 {
-    widget_title(scr, "Settings");
-    s_sidebar = widget_list(scr, 0);
-    lv_obj_set_width(s_sidebar, 100);
-    lv_obj_set_height(s_sidebar, SIDEBAR_VIEW_HEIGHT);
-    lv_obj_set_style_pad_all(s_sidebar, 0, 0);
-    lv_obj_set_style_pad_row(s_sidebar, SIDEBAR_ROW_GAP, 0);
-    lv_obj_set_flex_align(s_sidebar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-    lv_obj_set_scroll_dir(s_sidebar, LV_DIR_VER);
-    lv_obj_clear_flag(s_sidebar, LV_OBJ_FLAG_SCROLL_ELASTIC);
-    lv_obj_set_scrollbar_mode(s_sidebar, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_set_scrollable(s_sidebar, true);
-    lv_obj_align(s_sidebar, LV_ALIGN_TOP_LEFT, 34, 100);
-    for (int i = 0; i < GROUP_COUNT; i++) {
-        s_group_rows[i] = widget_row(s_sidebar, s_group_names[i], NULL, on_group,
-                                     LV_EVENT_SHORT_CLICKED, (void *)(intptr_t)i);
-        lv_obj_set_height(s_group_rows[i], SIDEBAR_ROW_HEIGHT);
-        lv_obj_set_style_radius(s_group_rows[i], 0, 0);
-        lv_obj_set_style_bg_opa(s_group_rows[i], LV_OPA_TRANSP, 0);
-        lv_obj_set_style_border_color(s_group_rows[i], theme_accent_text(), 0);
-        lv_obj_set_style_border_side(s_group_rows[i], LV_BORDER_SIDE_LEFT, 0);
-        lv_obj_set_style_pad_hor(s_group_rows[i], 10, 0);
-        lv_obj_t *name = lv_obj_get_child(s_group_rows[i], 0);
-        lv_obj_set_width(name, lv_pct(100));
-        lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+    s_list = widget_list(scr, LIST_Y);
+    lv_obj_set_size(s_list, LIST_WIDTH, LIST_HEIGHT);
+    lv_obj_set_style_pad_row(s_list, 0, 0);
+    // Room above the first row and below the last, so either can come to the middle.
+    lv_obj_set_style_pad_ver(s_list, LIST_HEIGHT / 2 - ROW_HEIGHT / 2, 0);
+    lv_obj_set_scroll_dir(s_list, LV_DIR_VER);
+    lv_obj_set_scroll_snap_y(s_list, LV_SCROLL_SNAP_CENTER);
+    lv_obj_set_scroll_elastic(s_list, false);
+    lv_obj_set_scrollable(s_list, true);
+    lv_obj_set_scrollbar_mode(s_list, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_add_event_cb(s_list, on_scroll_end, LV_EVENT_SCROLL_END, NULL);
+
+    header_create("Usage", NULL);
+    for (int i = 0; i < USAGE_SOURCE_COUNT; i++) {
+        row_add(ROW_USAGE, i, s_usage_names[i]);
     }
 
-    s_list = widget_list(scr, 0);
-    lv_obj_set_width(s_list, 192);
-    lv_obj_set_height(s_list, DETAIL_VIEW_HEIGHT);
-    lv_obj_set_style_pad_row(s_list, 0, 0);
-    lv_obj_set_scroll_dir(s_list, LV_DIR_VER);
-    lv_obj_clear_flag(s_list, LV_OBJ_FLAG_SCROLL_ELASTIC);
-    lv_obj_add_flag(s_list, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_scrollbar_mode(s_list, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_align(s_list, LV_ALIGN_TOP_LEFT, 138, 121);
-    s_group_title = lv_label_create(scr);
-    lv_obj_set_style_text_font(s_group_title, THEME_FONT_BODY, 0);
-    lv_obj_set_style_text_color(s_group_title, theme_accent_text(), 0);
-    lv_obj_align(s_group_title, LV_ALIGN_TOP_LEFT, 150, 94);
-    show_group(GROUP_USAGE);
+    header_create("Bluetooth", "Hold: pair");
+    for (int i = 0; i < HOST_SLOT_COUNT; i++) {
+        char name[24];
+        lv_snprintf(name, sizeof(name), "Host %d", i + 1);
+        row_t *row = row_add(ROW_HOST, i, name);
+        lv_obj_add_event_cb(row->obj, on_host_hold, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)(s_row_count - 1));
+        row->dot = lv_obj_create(row->obj);
+        lv_obj_remove_style_all(row->dot);
+        lv_obj_set_size(row->dot, 6, 6);
+        lv_obj_set_style_radius(row->dot, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_opa(row->dot, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(row->dot, theme_accent_text(), 0);
+        lv_obj_set_clickable(row->dot, false);
+        lv_obj_align(row->dot, LV_ALIGN_LEFT_MID, -10, 0);
+    }
+
+    header_create("Display", "Tap, then turn");
+    value_rows_add(s_display_items, ARRAY_LEN(s_display_items));
+
+    header_create("Touchpad", NULL);
+    value_rows_add(s_touchpad_items, ARRAY_LEN(s_touchpad_items));
+
+    header_create("Battery", NULL);
+    static const char *const battery_names[BATTERY_ROWS] = { "Level", "Voltage", "Power" };
+    for (int i = 0; i < BATTERY_ROWS; i++) {
+        row_add(ROW_BATTERY, i, battery_names[i]);
+    }
+
+    refresh_values();
+    refresh_usage_sources();
+    refresh_hosts();
+    refresh_battery();
+    s_focus = -1;
+    lv_obj_update_layout(s_list);
+    focus(0);
 
     settings_on_change(on_settings_change);
     usage_sources_on_change(on_usage_sources_change);
 }
 
 const screen_def_t settings_screen = {
-    .name = "Settings",
-    .icon = LV_SYMBOL_SETTINGS,
     .create = create,
     .knob = knob,
     .tick = tick,
+    .leave = leave,
 };

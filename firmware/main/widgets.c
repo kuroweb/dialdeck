@@ -95,27 +95,15 @@ static void style_toggle(lv_obj_t *sw)
 lv_obj_t *widget_toggle_row(lv_obj_t *list, const char *label, lv_obj_t **toggle,
                             lv_event_cb_t cb, void *user_data)
 {
-    lv_obj_t *row = lv_obj_create(list);
-    lv_obj_remove_style_all(row);
-    lv_obj_set_size(row, LV_PCT(100), 42);
-    lv_obj_set_style_pad_hor(row, 10, 0);
-    lv_obj_set_clickable(row, false);
-    lv_obj_set_event_bubble(row, true);
+    lv_obj_t *row = widget_row(list, label, NULL, cb, LV_EVENT_SHORT_CLICKED, user_data);
 
-    lv_obj_t *name = lv_label_create(row);
-    lv_label_set_text(name, label);
-    lv_obj_set_style_text_font(name, THEME_FONT_BODY, 0);
-    lv_obj_set_style_text_color(name, theme_text(), 0);
-    lv_obj_align(name, LV_ALIGN_LEFT_MID, 0, 0);
-
+    // The whole row takes the tap; the switch only shows the state.
     lv_obj_t *sw = lv_switch_create(row);
     style_toggle(sw);
+    lv_obj_set_clickable(sw, false);
     lv_obj_align(sw, LV_ALIGN_RIGHT_MID, 0, 0);
     if (toggle != NULL) {
         *toggle = sw;
-    }
-    if (cb != NULL) {
-        lv_obj_add_event_cb(sw, cb, LV_EVENT_VALUE_CHANGED, user_data);
     }
     return row;
 }
@@ -181,15 +169,33 @@ lv_obj_t *widget_button_row(lv_obj_t *scr, int y)
     return row;
 }
 
-void widget_handle(lv_obj_t *scr, lv_align_t align, int y)
+lv_obj_t *widget_dots(lv_obj_t *parent, int count, lv_flex_flow_t flow)
 {
-    lv_obj_t *bar = lv_obj_create(scr);
-    lv_obj_remove_style_all(bar);
-    lv_obj_set_size(bar, 48, 5);
-    lv_obj_set_style_radius(bar, 3, 0);
-    lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(bar, theme_button(), 0);
-    // Not clickable, so a swipe that starts on the bar reaches the screen and opens the menu.
-    lv_obj_set_clickable(bar, false);
-    lv_obj_align(bar, align, 0, y);
+    lv_obj_t *dots = lv_obj_create(parent);
+    lv_obj_remove_style_all(dots);
+    lv_obj_set_size(dots, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(dots, flow);
+    lv_obj_set_style_pad_column(dots, 7, 0);
+    lv_obj_set_style_pad_row(dots, 7, 0);
+    // Not clickable, so a swipe that starts on the dots reaches the screen.
+    lv_obj_set_clickable(dots, false);
+    for (int i = 0; i < count; i++) {
+        lv_obj_t *dot = lv_obj_create(dots);
+        lv_obj_remove_style_all(dot);
+        lv_obj_set_size(dot, 6, 6);
+        lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+        lv_obj_set_clickable(dot, false);
+    }
+    return dots;
+}
+
+void widget_dots_set(lv_obj_t *dots, int count, int active)
+{
+    const int all = (int)lv_obj_get_child_count(dots);
+    for (int i = 0; i < all; i++) {
+        lv_obj_t *dot = lv_obj_get_child(dots, i);
+        lv_obj_set_hidden(dot, i >= count);
+        lv_obj_set_style_bg_color(dot, i == active ? theme_text() : theme_button(), 0);
+    }
 }

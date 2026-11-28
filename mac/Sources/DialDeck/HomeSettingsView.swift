@@ -54,7 +54,7 @@ struct HomeSettingsView: View {
                 Text("Usage")
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Each enabled agent gets a page on the device's home screen; turn the knob to reach it. Turn off agents that are not installed on this Mac. The device Settings → Usage screen uses the same list when connected. Claude and Cursor are read every five minutes, Codex every minute from local session logs.")
+                    Text("Each enabled agent gets a page on the device's home screen; turn the knob or swipe up to reach it. Turn off agents that are not installed on this Mac. The Usage switches in the device's Settings use the same list when connected. Claude and Cursor are read every five minutes, Codex every minute from local session logs.")
                     if link.state == .ready, !link.usageSourcesSupported {
                         Label("Usage toggles on the device will not sync. Remove DialDeck in System Settings → Bluetooth and pair again.",
                               systemImage: "exclamationmark.triangle")

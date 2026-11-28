@@ -1,8 +1,14 @@
-// UI shell: owns the screens, switches between them, and draws the menu. Each screen's content
-// lives in its own module behind screen_def_t (screen.h).
+// UI shell: owns the screens and switches between them. Each screen's content lives in its own
+// module behind screen_def_t (screen.h). The rules are written up in docs/ui.md:
+//
+//   horizontal swipe   previous or next screen, as the dots at the bottom show
+//   vertical swipe     the screen's own pages or list
+//   knob               the screen's own value (page, volume, scroll, focus)
+//   tap / long press   act / secondary action
+//
+// The screens sit in one row and the ends do not wrap, so the dots read like a ruler.
 #include "ui.h"
 
-#include <math.h>
 #include <stdlib.h>
 
 #include "board.h"
@@ -11,72 +17,28 @@
 #include "theme.h"
 #include "widgets.h"
 
-// Like a phone: the menu is pulled down from the top edge and pushed back up from the bottom of
-// the menu. Swiping in from the left or right edge moves to the previous or next function.
-// Only those edges are reserved, so a drag across the middle of the touchpad never switches.
-// Other vertical swipes go to the screen, which may page with them.
+// On the touchpad only swipes that start within this distance of the left or right edge switch
+// screens; anywhere else the finger moves the pointer.
 #define EDGE_BAND        52
-// Travel needed before an edge swipe counts.
+// Travel needed before a swipe counts.
 #define SWIPE_MIN        50
 #define ANIM_MS          200
 #define TICK_MS          200
 
-// Icon launcher, in the shape of the round knob's home screen. The ring holds at most
-// MENU_VISIBLE icons. The focused one is drawn large in the center, and an accent sector marks
-// its place on the ring. With more entries than that, the knob rotates the rest in and the
-// focus stays in slot 0.
-#define MENU_VISIBLE     6
-#define MENU_RADIUS      116
-#define MENU_ITEM        72
-#define MENU_CENTER      120
-#define WEDGE_SIZE       340   // arc diameter; the stroke's outer edge is half of this
-#define WEDGE_WIDTH      90    // inward from that edge, so the sector sits behind the icons
-
-static const screen_def_t menu_screen;
-
 static const screen_def_t *const s_defs[UI_SCREEN_COUNT] = {
+    [UI_SCREEN_DECK] = &deck_screen,
     [UI_SCREEN_HOME] = &home_screen,
     [UI_SCREEN_TOUCHPAD] = &touchpad_screen,
-    [UI_SCREEN_DECK] = &deck_screen,
     [UI_SCREEN_SETTINGS] = &settings_screen,
-    [UI_SCREEN_MENU] = &menu_screen,
 };
 
 static lv_obj_t *s_screens[UI_SCREEN_COUNT];
 static ui_screen_t s_active;
-static ui_screen_t s_before_menu;   // where pushing the menu up returns to
-static ui_screen_t s_menu_items[UI_SCREEN_COUNT];
-static int s_menu_count;
-static int s_menu_focus;
-static lv_obj_t *s_wedge;
-static lv_obj_t *s_slots[MENU_VISIBLE];
-static lv_obj_t *s_center;
 static lv_point_t s_nav_start;
-static bool s_nav_swiped;   // this press already navigated; ignore the click that follows
-
-bool ui_is_pull_down_start(lv_point_t p)
-{
-    return p.y < EDGE_BAND;
-}
-
-static bool is_push_up_start(lv_point_t p)
-{
-    return p.y >= BOARD_LCD_V_RES - EDGE_BAND;
-}
-
-static bool is_left_edge(lv_point_t p)
-{
-    return p.x < EDGE_BAND;
-}
-
-static bool is_right_edge(lv_point_t p)
-{
-    return p.x >= BOARD_LCD_H_RES - EDGE_BAND;
-}
 
 bool ui_is_side_swipe_start(lv_point_t p)
 {
-    return is_left_edge(p) || is_right_edge(p);
+    return p.x < EDGE_BAND || p.x >= BOARD_LCD_H_RES - EDGE_BAND;
 }
 
 ui_screen_t ui_active(void)
@@ -93,157 +55,23 @@ static void show(ui_screen_t screen, lv_screen_load_anim_t anim)
     lv_screen_load_anim(s_screens[screen], anim, ANIM_MS, 0, false);
 }
 
-void ui_show(ui_screen_t screen)
+static void switch_screen(int delta)
 {
-    show(screen, LV_SCREEN_LOAD_ANIM_FADE_IN);
-}
-
-static int menu_shown(void)
-{
-    return s_menu_count < MENU_VISIBLE ? s_menu_count : MENU_VISIBLE;
-}
-
-// Menu index drawn at `slot`, or -1 when the slot is unused.
-static int menu_index_at(int slot)
-{
-    const int shown = menu_shown();
-    if (slot < 0 || slot >= shown) {
-        return -1;
-    }
-    if (s_menu_count <= MENU_VISIBLE) {
-        return slot;
-    }
-    return (s_menu_focus + slot) % s_menu_count;
-}
-
-// Slot the accent sector sits on. Fixed at the first slot once the ring has to scroll.
-static int menu_focus_slot(void)
-{
-    return s_menu_count <= MENU_VISIBLE ? s_menu_focus : 0;
-}
-
-static void place_slot(lv_obj_t *obj, int slot, int shown)
-{
-    const float a = 2.f * (float)M_PI * ((float)slot + 0.5f) / (float)shown;
-    lv_obj_align(obj, LV_ALIGN_CENTER, (int)lroundf(MENU_RADIUS * sinf(a)),
-                 (int)lroundf(-MENU_RADIUS * cosf(a)));
-}
-
-// LVGL measures arcs clockwise from 3 o'clock. Slot angles start at 12 o'clock.
-static void place_wedge(int slot, int shown)
-{
-    const int mid = (270 + (int)lroundf(360.f * ((float)slot + 0.5f) / (float)shown)) % 360;
-    int span = (360 * 2) / (3 * shown);
-    if (span < 36) {
-        span = 36;
-    }
-    if (span > 64) {
-        span = 64;
-    }
-    int start = mid - span / 2;
-    if (start < 0) {
-        start += 360;
-    }
-    lv_arc_set_rotation(s_wedge, start);
-    lv_arc_set_angles(s_wedge, 0, span);
-}
-
-static void menu_refresh(void)
-{
-    if (s_menu_count == 0) {
+    const int target = (int)s_active + delta;
+    if (target < 0 || target >= UI_SCREEN_COUNT) {
         return;
     }
-    const int shown = menu_shown();
-    const int focus_slot = menu_focus_slot();
-
-    for (int slot = 0; slot < MENU_VISIBLE; slot++) {
-        lv_obj_t *btn = s_slots[slot];
-        const int index = menu_index_at(slot);
-        if (index < 0) {
-            lv_obj_set_hidden(btn, true);
-            continue;
-        }
-        lv_obj_set_hidden(btn, false);
-        place_slot(btn, slot, shown);
-        lv_label_set_text(lv_obj_get_child(btn, 0), s_defs[s_menu_items[index]]->icon);
-        const bool selected = slot == focus_slot;
-        // The focused icon sits on the sector, so its disc stays out of the way.
-        lv_obj_set_style_bg_opa(btn, selected ? LV_OPA_TRANSP : LV_OPA_COVER, LV_PART_MAIN);
-        lv_obj_set_style_bg_opa(btn, selected ? LV_OPA_TRANSP : LV_OPA_COVER, LV_PART_MAIN | LV_STATE_PRESSED);
+    if (s_defs[s_active]->leave) {
+        s_defs[s_active]->leave();
     }
-
-    place_wedge(focus_slot, shown);
-    lv_label_set_text(lv_obj_get_child(s_center, 0), s_defs[s_menu_items[s_menu_focus]]->icon);
+    // A swipe to the left brings the next screen in from the right, and the other way around.
+    show((ui_screen_t)target, delta > 0 ? LV_SCREEN_LOAD_ANIM_MOVE_LEFT : LV_SCREEN_LOAD_ANIM_MOVE_RIGHT);
 }
 
-static void menu_focus_active(void)
-{
-    for (int i = 0; i < s_menu_count; i++) {
-        if (s_menu_items[i] == s_active) {
-            s_menu_focus = i;
-            return;
-        }
-    }
-}
-
-static void open_menu(void)
-{
-    s_before_menu = s_active;
-    menu_focus_active();
-    menu_refresh();
-    show(UI_SCREEN_MENU, LV_SCREEN_LOAD_ANIM_OVER_BOTTOM);
-}
-
-static void close_menu(ui_screen_t target)
-{
-    show(target, LV_SCREEN_LOAD_ANIM_OUT_TOP);
-}
-
-static int menu_index_of(ui_screen_t screen)
-{
-    for (int i = 0; i < s_menu_count; i++) {
-        if (s_menu_items[i] == screen) {
-            return i;
-        }
-    }
-    return -1;
-}
-
-// Where a side swipe starts from. The open menu uses the icon the knob has focused.
-static int carousel_index(void)
-{
-    if (s_active == UI_SCREEN_MENU) {
-        return s_menu_focus;
-    }
-    return menu_index_of(s_active);
-}
-
-static void switch_function(int delta)
-{
-    if (s_menu_count < 2 || delta == 0) {
-        return;
-    }
-    int index = carousel_index();
-    if (index < 0) {
-        return;
-    }
-    index = (index + delta) % s_menu_count;
-    if (index < 0) {
-        index += s_menu_count;
-    }
-    const ui_screen_t target = s_menu_items[index];
-    if (target == s_active) {
-        return;
-    }
-    // A swipe to the left brings the next function in from the right, and the other way around.
-    show(target, delta > 0 ? LV_SCREEN_LOAD_ANIM_MOVE_LEFT : LV_SCREEN_LOAD_ANIM_MOVE_RIGHT);
-}
-
+// A swipe is not a tap. Resetting the pointer drops the click that would otherwise fire on the
+// button the finger started on.
 static void consume_swipe(void)
 {
-    s_nav_swiped = true;
-    // A swipe is not a tap. Resetting the pointer drops the click that would otherwise fire on
-    // the button the finger started on.
     lv_indev_t *indev = lv_indev_active();
     if (indev) {
         lv_indev_reset(indev, NULL);
@@ -252,15 +80,11 @@ static void consume_swipe(void)
 
 static void on_nav(lv_event_t *e)
 {
-    if (lv_event_get_code(e) == LV_EVENT_PRESSING) {
-        return;
-    }
     lv_point_t p;
     lv_indev_get_point(lv_indev_active(), &p);
 
     if (lv_event_get_code(e) == LV_EVENT_PRESSED) {
         s_nav_start = p;
-        s_nav_swiped = false;
         return;
     }
     // LV_EVENT_RELEASED
@@ -268,113 +92,20 @@ static void on_nav(lv_event_t *e)
     const int dy = p.y - s_nav_start.y;
     const int adx = abs(dx);
     const int ady = abs(dy);
-    if (ady >= SWIPE_MIN && ady >= adx) {
-        if (s_active != UI_SCREEN_MENU && dy > 0 && ui_is_pull_down_start(s_nav_start)) {
-            consume_swipe();
-            open_menu();
-        } else if (s_active == UI_SCREEN_MENU && dy < 0 && is_push_up_start(s_nav_start)) {
-            consume_swipe();
-            close_menu(s_before_menu);
-        } else if (s_active == UI_SCREEN_SETTINGS) {
-            // Right pane scrolls with touch drag; do not route the swipe to page() or indev_reset().
-            s_nav_swiped = true;
-        } else if (s_defs[s_active]->page) {
-            consume_swipe();
-            s_defs[s_active]->page(dy < 0 ? 1 : -1);
+    if (adx >= SWIPE_MIN && adx > ady) {
+        if (s_active == UI_SCREEN_TOUCHPAD && !ui_is_side_swipe_start(s_nav_start)) {
+            return;
         }
-        return;
-    }
-    if (adx < SWIPE_MIN || adx <= ady) {
-        return;
-    }
-    if (dx > 0 && is_left_edge(s_nav_start)) {
         consume_swipe();
-        switch_function(-1);
-    } else if (dx < 0 && is_right_edge(s_nav_start)) {
+        switch_screen(dx < 0 ? 1 : -1);
+        return;
+    }
+    // Screens without page() scroll their content with the drag, so the pointer is left alone.
+    if (ady >= SWIPE_MIN && s_defs[s_active]->page) {
         consume_swipe();
-        switch_function(1);
+        s_defs[s_active]->page(dy < 0 ? 1 : -1);
     }
 }
-
-static void on_menu_slot(lv_event_t *e)
-{
-    if (s_nav_swiped) {
-        return;
-    }
-    const int index = menu_index_at((int)(intptr_t)lv_event_get_user_data(e));
-    if (index >= 0) {
-        close_menu(s_menu_items[index]);
-    }
-}
-
-static void on_menu_center(lv_event_t *e)
-{
-    LV_UNUSED(e);
-    if (!s_nav_swiped && s_menu_count > 0) {
-        close_menu(s_menu_items[s_menu_focus]);
-    }
-}
-
-static void menu_knob(int detents)
-{
-    if (s_menu_count == 0 || detents == 0) {
-        return;
-    }
-    s_menu_focus = (s_menu_focus + detents) % s_menu_count;
-    if (s_menu_focus < 0) {
-        s_menu_focus += s_menu_count;
-    }
-    menu_refresh();
-}
-
-static lv_obj_t *wedge_create(lv_obj_t *scr)
-{
-    lv_obj_t *arc = lv_arc_create(scr);
-    lv_obj_set_size(arc, WEDGE_SIZE, WEDGE_SIZE);
-    lv_obj_center(arc);
-    lv_obj_set_clickable(arc, false);
-    lv_obj_set_style_bg_opa(arc, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_pad_all(arc, 0, 0);
-    lv_obj_set_style_arc_opa(arc, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_arc_width(arc, 0, LV_PART_MAIN);
-    lv_arc_set_bg_angles(arc, 0, 0);
-    lv_obj_set_style_arc_width(arc, WEDGE_WIDTH, LV_PART_INDICATOR);
-    lv_obj_set_style_arc_color(arc, theme_accent(), LV_PART_INDICATOR);
-    lv_obj_set_style_arc_rounded(arc, false, LV_PART_INDICATOR);
-    lv_obj_set_style_arc_opa(arc, LV_OPA_COVER, LV_PART_INDICATOR);
-    lv_obj_set_style_bg_opa(arc, LV_OPA_TRANSP, LV_PART_KNOB);
-    lv_obj_set_style_opa(arc, LV_OPA_TRANSP, LV_PART_KNOB);
-    lv_obj_set_style_pad_all(arc, 0, LV_PART_KNOB);
-    return arc;
-}
-
-static void menu_create(lv_obj_t *scr)
-{
-    s_menu_count = 0;
-    for (int i = 0; i < UI_SCREEN_COUNT; i++) {
-        if (s_defs[i]->name == NULL) {
-            continue;
-        }
-        s_menu_items[s_menu_count++] = (ui_screen_t)i;
-    }
-
-    s_wedge = wedge_create(scr);
-    for (int slot = 0; slot < MENU_VISIBLE; slot++) {
-        s_slots[slot] = widget_circle(scr, MENU_ITEM, theme_button(), on_menu_slot, (void *)(intptr_t)slot);
-        lv_obj_set_style_text_font(lv_obj_get_child(s_slots[slot], 0), THEME_FONT_TITLE, 0);
-    }
-    s_center = widget_circle(scr, MENU_CENTER, theme_button(), on_menu_center, NULL);
-    lv_obj_set_style_text_font(lv_obj_get_child(s_center, 0), &lv_font_montserrat_28, 0);
-    lv_obj_center(s_center);
-
-    widget_handle(scr, LV_ALIGN_BOTTOM_MID, -14);
-    menu_refresh();
-}
-
-static const screen_def_t menu_screen = {
-    .create = menu_create,
-    .knob = menu_knob,
-};
 
 static lv_obj_t *screen_create(void)
 {
@@ -385,9 +116,16 @@ static lv_obj_t *screen_create(void)
     lv_obj_set_clickable(scr, true);
     lv_obj_set_scrollable(scr, false);
     lv_obj_add_event_cb(scr, on_nav, LV_EVENT_PRESSED, NULL);
-    lv_obj_add_event_cb(scr, on_nav, LV_EVENT_PRESSING, NULL);
     lv_obj_add_event_cb(scr, on_nav, LV_EVENT_RELEASED, NULL);
     return scr;
+}
+
+// Where this screen sits in the row, at the bottom edge of every screen.
+static void pager_create(lv_obj_t *scr, ui_screen_t index)
+{
+    lv_obj_t *dots = widget_dots(scr, UI_SCREEN_COUNT, LV_FLEX_FLOW_ROW);
+    widget_dots_set(dots, UI_SCREEN_COUNT, index);
+    lv_obj_align(dots, LV_ALIGN_BOTTOM_MID, 0, THEME_PAGER_Y);
 }
 
 static void tick(lv_timer_t *t)
@@ -404,6 +142,7 @@ void ui_create(void)
         s_screens[i] = screen_create();
         s_defs[i]->create(s_screens[i]);
         status_bar_create(s_screens[i]);
+        pager_create(s_screens[i], (ui_screen_t)i);
     }
 
     lv_timer_create(tick, TICK_MS, NULL);

@@ -6,6 +6,8 @@
 - ノブでスクロールし、画面をタッチパッドにしてマウスとして使う
 - Orca の agent が状態別に何件あるかと、Claude・Codex・Cursor のプランの使用量を表示する
 
+デバイスの画面は Deck、Home、Touchpad、Settings の順に横に並び、横スワイプで移る。操作の規則は [docs/ui.md](docs/ui.md)。
+
 DialDeck の実行体は二つ。デバイスのファームウェアと、Mac のメニューバー常駐アプリ。
 
 ## 全体像
@@ -45,6 +47,7 @@ flowchart LR
 | [docs/setup.md](docs/setup.md) | リポジトリの取得、ESP-IDF、ビルド、書き込み、Mac アプリ |
 | [docs/development.md](docs/development.md) | 日々の開発フローとビルド・書き込みコマンド |
 | [docs/architecture.md](docs/architecture.md) | 通信内容とファーム、Mac アプリのファイル構成 |
+| [docs/ui.md](docs/ui.md) | デバイスの画面の並び、操作の規則、画面の遷移 |
 | [docs/editor.md](docs/editor.md) | Cursor に何を入れ、どの警告を見るか |
 | [docs/config-protocol.md](docs/config-protocol.md) | GATT のバイト列 |
 | [docs/hardware-notes.md](docs/hardware-notes.md) | 実機で確かめたこと |
