@@ -9,6 +9,7 @@ import Foundation
 public final class DeviceLink: NSObject, ObservableObject {
     public enum State: Equatable {
         case bluetoothOff
+        case bluetoothDenied   // the user has not allowed DialDeck to use Bluetooth
         case searching   // the device is not connected to this Mac
         case connecting
         case ready
@@ -24,6 +25,9 @@ public final class DeviceLink: NSObject, ObservableObject {
     static let usageSourcesUUID = CBUUID(string: "98D34633-2EB8-4022-BA87-4F253E72A24B")
     static let hidServiceUUID = CBUUID(string: "1812")
     static let supportedProtocol: UInt8 = 9
+    /// After a failure the link is dropped and found again after this long, so a device that was
+    /// busy, restarted or got new firmware comes back without restarting the app.
+    static let failureRetry: TimeInterval = 10
 
     @Published public private(set) var state: State = .searching
     @Published public private(set) var slots: [DeckSlot] = []
@@ -51,6 +55,8 @@ public final class DeviceLink: NSObject, ObservableObject {
     }
     private var pendingSettings: DeviceSettings?
     private var retryTimer: Timer?
+    /// Set while the link is dropped after a failure, so the disconnect keeps the failure shown.
+    private var recovering = false
     private var pendingWrites: [(Int, DeckSlot)] = []
 
     public override init() {
@@ -102,6 +108,7 @@ public final class DeviceLink: NSObject, ObservableObject {
 
     private func findDevice() {
         guard central.state == .poweredOn else { return }
+        recovering = false
         let connected = central.retrieveConnectedPeripherals(withServices: [Self.serviceUUID, Self.hidServiceUUID])
         guard let device = connected.first(where: { $0.name == "DialDeck" }) else {
             state = .searching
@@ -115,11 +122,23 @@ public final class DeviceLink: NSObject, ObservableObject {
         central.connect(device)
     }
 
-    private func scheduleRetry() {
+    private func scheduleRetry(after delay: TimeInterval = 2) {
         retryTimer?.invalidate()
-        retryTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: false) { [weak self] _ in
+        retryTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
             Task { @MainActor in self?.findDevice() }
         }
+    }
+
+    /// Show the failure, drop this app's channel (macOS keeps the keyboard and mouse connected) and
+    /// try again later.
+    private func fail(_ message: String) {
+        let failed = peripheral
+        reset(.failed(message))
+        if let failed {
+            recovering = true
+            central.cancelPeripheralConnection(failed)
+        }
+        scheduleRetry(after: Self.failureRetry)
     }
 
     private func reset(_ newState: State) {
@@ -139,10 +158,10 @@ public final class DeviceLink: NSObject, ObservableObject {
 extension DeviceLink: CBCentralManagerDelegate {
     public nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {
         MainActor.assumeIsolated {
-            if central.state == .poweredOn {
-                findDevice()
-            } else {
-                reset(.bluetoothOff)
+            switch central.state {
+            case .poweredOn: findDevice()
+            case .unauthorized: reset(.bluetoothDenied)
+            default: reset(.bluetoothOff)
             }
         }
     }
@@ -155,13 +174,17 @@ extension DeviceLink: CBCentralManagerDelegate {
 
     public nonisolated func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
         MainActor.assumeIsolated {
-            reset(.failed(error?.localizedDescription ?? "Connection failed"))
-            scheduleRetry()
+            fail(error?.localizedDescription ?? "Connection failed")
         }
     }
 
     public nonisolated func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
         MainActor.assumeIsolated {
+            if recovering {
+                // Our own cancel after a failure; the retry is already scheduled.
+                recovering = false
+                return
+            }
             reset(.searching)
             scheduleRetry()
         }
@@ -172,7 +195,7 @@ extension DeviceLink: CBPeripheralDelegate {
     public nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         MainActor.assumeIsolated {
             guard let service = peripheral.services?.first(where: { $0.uuid == Self.serviceUUID }) else {
-                reset(.failed("The device has no config service. Update its firmware."))
+                fail("The device has no config service. Update its firmware.")
                 return
             }
             // Discover every characteristic so a bonded Mac sees new ones without re-pairing.
@@ -187,7 +210,7 @@ extension DeviceLink: CBPeripheralDelegate {
                   let deck = characteristics.first(where: { $0.uuid == Self.deckUUID }),
                   let settings = characteristics.first(where: { $0.uuid == Self.settingsUUID }),
                   let summary = characteristics.first(where: { $0.uuid == Self.summaryUUID }) else {
-                reset(.failed("The config service is incomplete. Update the firmware."))
+                fail("The config service is incomplete. Update the firmware.")
                 return
             }
             deckCharacteristic = deck
@@ -207,14 +230,16 @@ extension DeviceLink: CBPeripheralDelegate {
     public nonisolated func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
         MainActor.assumeIsolated {
             if let error {
-                state = .failed(error.localizedDescription)
+                fail(error.localizedDescription)
                 return
             }
             let value = characteristic.value ?? Data()
             switch characteristic.uuid {
             case Self.infoUUID:
                 guard value.first == Self.supportedProtocol else {
-                    reset(.failed("Unsupported firmware protocol \(value.first.map(String.init) ?? "?"). Update the firmware."))
+                    let version = value.first.map(String.init) ?? "?"
+                    fail("The firmware speaks protocol \(version), this app \(Self.supportedProtocol). Update "
+                         + ((value.first ?? 0) > Self.supportedProtocol ? "the app." : "the firmware."))
                     return
                 }
                 reload()
@@ -249,7 +274,7 @@ extension DeviceLink: CBPeripheralDelegate {
             }
             if characteristic.uuid == Self.settingsUUID {
                 if let error {
-                    state = .failed(error.localizedDescription)
+                    fail(error.localizedDescription)
                 } else if let pendingSettings {
                     settings = pendingSettings
                 }
@@ -259,7 +284,7 @@ extension DeviceLink: CBPeripheralDelegate {
             guard !pendingWrites.isEmpty else { return }
             let (index, slot) = pendingWrites.removeFirst()
             if let error {
-                state = .failed(error.localizedDescription)
+                fail(error.localizedDescription)
             } else if index < slots.count {
                 slots[index] = slot
             }

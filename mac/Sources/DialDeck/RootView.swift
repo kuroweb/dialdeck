@@ -110,7 +110,8 @@ struct RootView: View {
 
     private func hint(for state: DeviceLink.State) -> String {
         switch state {
-        case .bluetoothOff: "Bluetooth is off or not allowed for DialDeck."
+        case .bluetoothOff: "Bluetooth is off."
+        case .bluetoothDenied: "DialDeck may not use Bluetooth.\nAllow it in System Settings → Privacy & Security → Bluetooth."
         case .searching: "DialDeck is not connected.\nPair it in System Settings → Bluetooth."
         case .connecting: "Connecting…"
         case .ready: "Reading the device…"
@@ -135,6 +136,7 @@ private struct ConnectionBar: View {
         case .connecting: ("Connecting", .orange)
         case .searching: ("Not connected", .secondary)
         case .bluetoothOff: ("Bluetooth off", .red)
+        case .bluetoothDenied: ("Bluetooth not allowed", .red)
         case .failed: ("Error", .red)
         }
         HStack {

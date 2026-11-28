@@ -113,14 +113,14 @@ cp -R mac/dist/DialDeck.app /Applications/
 ### 初めて起動したとき
 
 1. `/Applications/DialDeck.app` を開く。Dock には出ず、メニューバーにダイヤルのアイコンが出る。設定はメニューの Settings… で開く。ログインのたびに起動するなら、メニューの Launch at Login を入れる
-2. Bluetooth の利用を求めるダイアログで許可する。ビルドし直すと署名が変わるので、もう一度聞かれることがある
+2. Bluetooth の利用を求めるダイアログで許可する。ビルドし直すと署名が変わるので、もう一度聞かれることがある。拒否したときはメニューに `Bluetooth not allowed for DialDeck` と出る。システム設定 → プライバシーとセキュリティ → Bluetooth で許可する
 3. DialDeck を Mac とペアリングしておく（システム設定 → Bluetooth）。アプリはペアリング済みで接続中の DialDeck を使い、自分では探さない
 
 設定ウィンドウやメニューに `Not connected` と出たままなら、ファームの GATT サービスが変わって Mac が古い構成を覚えている可能性がある。システム設定 → Bluetooth で DialDeck を削除し、ペアリングし直す。
 
 ホーム画面に agent の件数を出すには Orca を起動する。CLI が見つからない場合は、Settings → General → Orca CLI で登録する。DialDeck は同じ Mac の Orca と、Orca に保存した paired server（`orca environment list`）の agent を、`orca worktree ps --since 7d` と同じ範囲で状態別に数える。ホストが 2 つ以上あると、ホストごとの件数も出る。
 
-Mac に `Unsupported firmware protocol` と出た場合は、ファームとアプリの版が合っていない。両方を同じコミットのものにする。
+Mac に `The firmware speaks protocol` と出た場合は、ファームとアプリの版が合っていない。両方を同じコミットのものにする。
 
 ### Cursor の使用量を出す
 

@@ -34,6 +34,7 @@ struct MenuContent: View {
         case .connecting: "Device: connecting"
         case .searching: "Device: not connected"
         case .bluetoothOff: "Device: Bluetooth off"
+        case .bluetoothDenied: "Device: Bluetooth not allowed for DialDeck"
         case .failed(let message): "Device: \(message)"
         }
     }
