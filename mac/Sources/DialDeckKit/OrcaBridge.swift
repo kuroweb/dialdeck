@@ -198,19 +198,29 @@ public final class OrcaBridge: ObservableObject {
         return HostSummary.counts(fromWorktreePS: ps)
     }
 
+    /// Where Orca puts its CLI: inside the app, wherever the app was dragged, or where Orca's
+    /// Settings register it. An app started by launchd has only /usr/bin:/bin:/usr/sbin:/sbin on its
+    /// PATH, so `/usr/bin/env orca` alone would miss /usr/local/bin.
+    private nonisolated static var installedCLI: String? {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        return ["/Applications/Orca.app/Contents/Resources/bin/orca",
+                "\(home)/Applications/Orca.app/Contents/Resources/bin/orca",
+                "/usr/local/bin/orca"]
+            .first { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+
     /// Run Orca with an argument vector; no shell is involved. The top-level JSON envelope is
     /// unwrapped here so callers consume only the command's result object.
     private nonisolated static func runCLI(_ arguments: [String]) throws -> [String: Any] {
         let override = ProcessInfo.processInfo.environment["ORCA_CLI_COMMAND"]
-        let bundledCLI = "/Applications/Orca.app/Contents/Resources/bin/orca"
         let command = override.flatMap { $0.isEmpty ? nil : $0 }
         let data: Data
         if let command, command.contains("/") {
             data = try run(URL(fileURLWithPath: command), arguments)
         } else if let command {
             data = try run(URL(fileURLWithPath: "/usr/bin/env"), [command] + arguments)
-        } else if FileManager.default.isExecutableFile(atPath: bundledCLI) {
-            data = try run(URL(fileURLWithPath: bundledCLI), arguments)
+        } else if let installed = installedCLI {
+            data = try run(URL(fileURLWithPath: installed), arguments)
         } else {
             data = try run(URL(fileURLWithPath: "/usr/bin/env"), ["orca"] + arguments)
         }
