@@ -339,6 +339,7 @@ static void refresh_battery(void)
         snprintf(text, sizeof(text), "%d%%", percent);
     }
     widget_label_set_text(s_battery_level, text);
+    lv_obj_set_style_text_color(s_battery_level, battery_low() ? theme_danger() : theme_text(), 0);
     if (mv < 0) {
         strlcpy(text, "--", sizeof(text));
     } else {

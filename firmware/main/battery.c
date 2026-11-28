@@ -141,3 +141,9 @@ int battery_voltage_mv(void)
 {
     return atomic_load(&s_voltage_mv);
 }
+
+bool battery_low(void)
+{
+    const int percent = battery_percent();
+    return !battery_charging() && percent >= 0 && percent <= BATTERY_LOW_PERCENT;
+}

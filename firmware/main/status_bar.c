@@ -34,7 +34,6 @@ void status_bar_create(lv_obj_t *scr)
     status_bar_t *s = &s_bars[s_count++];
     s->ble = lv_label_create(bar);
     s->battery = lv_label_create(bar);
-    lv_obj_set_style_text_color(s->battery, theme_text_muted(), 0);
     s->agents = lv_label_create(bar);
 }
 
@@ -67,6 +66,7 @@ void status_bar_refresh(void)
 
     char battery[16];
     battery_text(battery, sizeof(battery));
+    const lv_color_t battery_color = battery_low() ? theme_danger() : theme_text_muted();
 
     // Agents needing the user, else agents working, with their count. With neither, a dim dot;
     // dimmer still before the Mac app has sent anything.
@@ -89,10 +89,12 @@ void status_bar_refresh(void)
     // is not redrawn.
     static char last[3][16];
     static lv_color_t last_ble_color;
+    static lv_color_t last_battery_color;
     static lv_color_t last_agents_color;
     static bool drawn;
     if (drawn && strcmp(last[0], ble) == 0 && strcmp(last[1], battery) == 0 && strcmp(last[2], agents) == 0 &&
-        lv_color_eq(last_ble_color, ble_color) && lv_color_eq(last_agents_color, agents_color)) {
+        lv_color_eq(last_ble_color, ble_color) && lv_color_eq(last_battery_color, battery_color) &&
+        lv_color_eq(last_agents_color, agents_color)) {
         return;
     }
     drawn = true;
@@ -100,12 +102,14 @@ void status_bar_refresh(void)
     strlcpy(last[1], battery, sizeof(last[1]));
     strlcpy(last[2], agents, sizeof(last[2]));
     last_ble_color = ble_color;
+    last_battery_color = battery_color;
     last_agents_color = agents_color;
 
     for (int i = 0; i < s_count; i++) {
         widget_label_set_text(s_bars[i].ble, ble);
         lv_obj_set_style_text_color(s_bars[i].ble, ble_color, 0);
         widget_label_set_text(s_bars[i].battery, battery);
+        lv_obj_set_style_text_color(s_bars[i].battery, battery_color, 0);
         widget_label_set_text(s_bars[i].agents, agents);
         lv_obj_set_style_text_color(s_bars[i].agents, agents_color, 0);
     }

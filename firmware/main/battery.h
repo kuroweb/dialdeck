@@ -13,6 +13,13 @@ bool battery_charging(void);
 // -1 until the first reading on battery.
 int battery_percent(void);
 
+// At or below this the status bar and Settings show the level in red. The reference curve puts it at
+// about 3.3 V; how long the device runs from there has not been measured.
+#define BATTERY_LOW_PERCENT  10
+
+// True when running on the battery at or below BATTERY_LOW_PERCENT.
+bool battery_low(void);
+
 // Latest averaged ADC voltage at the battery sense pin, multiplied by the divider.
 // -1 until the first reading. On external power this is the charger output.
 int battery_voltage_mv(void);
