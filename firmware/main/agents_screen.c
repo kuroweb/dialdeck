@@ -35,7 +35,8 @@ static int s_page_count = 1;
 // What the last refresh showed, so the tick redraws only when it changes.
 static bool s_summary_known;
 static bool s_usage_known;
-static bool s_connected;
+static ble_hid_state_t s_state;
+static int s_host;
 
 // Summary
 static lv_obj_t *s_segments[SUMMARY_STATES];
@@ -183,7 +184,8 @@ static void refresh_summary(void)
     summary_t summary;
     const bool known = summary_get(&summary);
     s_summary_known = known;
-    s_connected = ble_hid_state() == BLE_HID_STATE_CONNECTED;
+    s_state = ble_hid_state();
+    s_host = ble_hid_host();
     int totals[SUMMARY_STATES];
     int all = 0;
     char text[64];
@@ -211,7 +213,7 @@ static void refresh_summary(void)
         }
         const summary_host_t *host = &summary.hosts[i];
         if (!host->reachable) {
-            snprintf(text, sizeof(text), "%s  offline", host->name);
+            snprintf(text, sizeof(text), "%s  not answering", host->name);
             lv_obj_set_style_text_color(s_host_rows[i], theme_warning(), 0);
         } else {
             snprintf(text, sizeof(text), "%s  %d / %d / %d", host->name, host->counts[SUMMARY_NEEDS_YOU],
@@ -222,7 +224,11 @@ static void refresh_summary(void)
         lv_label_set_text(s_host_rows[i], text);
     }
 
-    const char *note = !s_connected ? "Not connected"
+    // Before the first pairing the device waits in pairing mode, so say what to do there.
+    char pairing[72];
+    snprintf(pairing, sizeof(pairing), "Pairing as host %d:\nconnect from the host's\nBluetooth settings", s_host + 1);
+    const char *note = s_state == BLE_HID_STATE_PAIRING ? pairing
+                       : s_state != BLE_HID_STATE_CONNECTED ? "Not connected"
                        : !known ? "Waiting for\nthe DialDeck app"
                        : summary.host_count == 1 && !summary.hosts[0].reachable ? "Orca is not answering"
                        : all == 0 && !several ? "No agents"
@@ -414,8 +420,8 @@ static void agents_tick(void)
 {
     summary_t summary;
     usage_t usage;
-    const bool connected = ble_hid_state() == BLE_HID_STATE_CONNECTED;
-    if (summary_get(&summary) != s_summary_known || connected != s_connected) {
+    if (summary_get(&summary) != s_summary_known || ble_hid_state() != s_state ||
+        ble_hid_host() != s_host) {
         refresh_summary();
     }
     if (usage_get(&usage) != s_usage_known) {

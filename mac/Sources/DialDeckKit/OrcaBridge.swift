@@ -130,7 +130,7 @@ public final class OrcaBridge: ObservableObject {
         } else if local?.loaded == true {
             state = .running
         }
-        // A server not read yet is left out rather than shown as offline.
+        // A server not read yet is left out rather than shown as not answering.
         let servers = hostsByKey.filter { $0.key != Self.localKey && $0.value.loaded }
             .map(\.value)
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -152,7 +152,7 @@ public final class OrcaBridge: ObservableObject {
         link.writeSummary(data)
         if changed {
             let text = hosts.map { host in
-                host.reachable ? "\(host.name) \(host[.needsYou])/\(host[.working])/\(host[.idle])" : "\(host.name) offline"
+                host.reachable ? "\(host.name) \(host[.needsYou])/\(host[.working])/\(host[.idle])" : "\(host.name) not answering"
             }
             NSLog("DialDeck: sent agent summary (needs you/working/idle): \(text.joined(separator: ", "))")
         }

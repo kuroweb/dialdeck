@@ -21,7 +21,7 @@ struct AgentsSettingsView: View {
                             if host.reachable {
                                 Text(counts(host)).monospacedDigit()
                             } else {
-                                Label("Did not answer", systemImage: "exclamationmark.triangle")
+                                Label("Not answering", systemImage: "exclamationmark.triangle")
                                     .foregroundStyle(.orange)
                             }
                         }
