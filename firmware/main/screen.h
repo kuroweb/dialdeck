@@ -17,7 +17,7 @@ typedef struct {
     void (*leave)(void);         // the screen is about to be swiped away; may be NULL
 } screen_def_t;
 
-extern const screen_def_t touchpad_screen;
-extern const screen_def_t deck_screen;
-extern const screen_def_t home_screen;
 extern const screen_def_t settings_screen;
+extern const screen_def_t agents_screen;
+extern const screen_def_t deck_screen;
+extern const screen_def_t touchpad_screen;

@@ -6,7 +6,7 @@
 - ノブでスクロールし、画面をタッチパッドにしてマウスとして使う
 - Orca の agent が状態別に何件あるかと、Claude・Codex・Cursor のプランの使用量を表示する
 
-デバイスの画面は Deck、Home、Touchpad、Settings の順に横に並び、横スワイプで移る。操作の規則は [docs/ui.md](docs/ui.md)。
+デバイスの画面は Settings、Agents、Deck、Touchpad の順に横に並び、横スワイプで移る。起動時は Agents。操作の規則は [docs/ui.md](docs/ui.md)。
 
 DialDeck の実行体は二つ。デバイスのファームウェアと、Mac のメニューバー常駐アプリ。
 

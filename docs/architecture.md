@@ -42,13 +42,13 @@ ESP-IDF v6.1。アプリは `firmware/main`。画面は `screen_def_t`（`screen
 | `display.c` | 液晶 ST77916、タッチ CST816、LVGL、明るさ、無操作時の液晶休止と自動 Light Sleep |
 | `lcd_init_cmds.h` | 液晶の初期化列。出典は上流 v2.2.12 |
 | `knob.c` | ノブの目盛り |
-| `touchpad.c`, `touchpad_screen.c` | 画面をマウスにするジェスチャ。左右の端は画面の切り替えに残す |
+| `touchpad.c`, `touchpad_screen.c` | 画面をマウスにするジェスチャ。列の右端の画面なので、左端だけを画面の切り替えに残す |
 | `ble_hid.c` | BLE HID と、今話すホストの切り替え |
 | `host_slots.c` | ペアリングしたホスト。最大 3 |
 | `deck_config.c`, `deck_screen.c` | ボタン 9 個。中央と、上から時計回り。ノブは音量 |
 | `settings.c`, `settings_screen.c` | 1 本の一覧。使用量を出す agent、Bluetooth、画面、タッチパッドとスクロールを設定し、Battery で残量・電圧・給電状態を確認する。ノブでフォーカスを動かし、タップで切り替えや編集をする |
 | `config_service.c` | GATT |
-| `home_screen.c` | ホーム画面。ノブか縦スワイプでページを送り、右端の縦の点で位置を示す。1 ページ目は agent の状態別の件数、2 ページ目以降は agent ごとの使用量 |
+| `agents_screen.c` | Agents 画面（起動時）。ノブ、縦スワイプ、タップでページを送り、右端の縦の点で位置を示す。1 ページ目は agent の状態別の件数、2 ページ目以降は agent ごとの使用量 |
 | `summary.c` | Mac から受け取った、ホストごとの agent の状態別の件数 |
 | `usage.c` | Mac から受け取った、有効な agent のプランの使用量 |
 | `battery.c` | 電池残量 |
@@ -64,9 +64,9 @@ Swift Package。macOS 14、Swift ツール 6.0、言語モード 5。Xcode の�
 | ターゲット | 役割 |
 | --- | --- |
 | `DialDeckKit` | GATT、ファームと同じバイト列、Orca との連携（`OrcaBridge.swift`）、プランの使用量の取得（`UsageMonitor.swift`） |
-| `DialDeck` | SwiftUI のメニューバー常駐アプリと設定ウィンドウ。サイドバーは Home、Touchpad、Deck |
+| `DialDeck` | SwiftUI のメニューバー常駐アプリと設定ウィンドウ。サイドバーは Agents、Deck、Touchpad（デバイスの並びと同じ順） |
 
-入口は `mac/Sources/DialDeck/DialDeckApp.swift`。メニューは `MenuContent.swift` で、接続、Orca、使用量の状態と、設定ウィンドウ、ログイン時の起動、終了を置く。ウィンドウを閉じても agent の件数と使用量は送り続ける。ボタンの編集は `DeckEditorView.swift`、タッチパッドと明るさは `TouchpadSettingsView.swift`。ホストごとの件数と、使用量を出す agent（Claude、Codex、Cursor）の切り替えは `HomeSettingsView.swift`（Home ページ）。
+入口は `mac/Sources/DialDeck/DialDeckApp.swift`。メニューは `MenuContent.swift` で、接続、Orca、使用量の状態と、設定ウィンドウ、ログイン時の起動、終了を置く。ウィンドウを閉じても agent の件数と使用量は送り続ける。ボタンの編集は `DeckEditorView.swift`、タッチパッドと明るさは `TouchpadSettingsView.swift`。ホストごとの件数と、使用量を出す agent（Claude、Codex、Cursor）の切り替えは `AgentsSettingsView.swift`（Agents ページ）。
 
 ビルドは `mac/scripts/build-app.sh`。CoreBluetooth には Bluetooth の使用目的を書いた Info.plist が要るので、SwiftPM の実行ファイルを `.app` に包んで ad hoc 署名する。
 

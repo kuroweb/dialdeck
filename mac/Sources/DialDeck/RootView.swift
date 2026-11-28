@@ -2,15 +2,16 @@ import DialDeckKit
 import SwiftUI
 
 private enum SettingsPage: String, CaseIterable, Identifiable {
-    case home = "Home"
-    case touchpad = "Touchpad"
+    // The device's order, left to right; its Settings screen has no page here.
+    case agents = "Agents"
     case deck = "Deck"
+    case touchpad = "Touchpad"
 
     var id: Self { self }
 
     var symbol: String {
         switch self {
-        case .home: "house"
+        case .agents: "person.2"
         case .touchpad: "hand.point.up.left"
         case .deck: "circle.grid.cross"
         }
@@ -22,7 +23,7 @@ struct RootView: View {
     @ObservedObject var link: DeviceLink
     @ObservedObject var orca: OrcaBridge
     @ObservedObject var usage: UsageMonitor
-    @State private var selection: SettingsPage = .home
+    @State private var selection: SettingsPage = .agents
     @FocusState private var focusedPage: SettingsPage?
 
     private static let contentWidth: CGFloat = 400
@@ -36,8 +37,8 @@ struct RootView: View {
                 ScrollView {
                     Group {
                         switch selection {
-                        case .home:
-                            HomeSettingsView(link: link, orca: orca, usage: usage)
+                        case .agents:
+                            AgentsSettingsView(link: link, orca: orca, usage: usage)
                         case .touchpad:
                             deviceContent { TouchpadSettingsView(link: link) }
                         case .deck:

@@ -2,7 +2,7 @@ import Combine
 import Foundation
 import SQLite3
 
-/// Coding agent whose plan usage is shown on the device's home screen.
+/// Coding agent whose plan usage is shown on the device's Agents screen.
 public enum UsageProvider: String, CaseIterable, Identifiable, Sendable {
     case claude, codex, cursor
 

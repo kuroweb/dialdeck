@@ -78,13 +78,13 @@ public final class DeviceLink: NSObject, ObservableObject {
         peripheral.writeValue(newSettings.wire, for: settingsCharacteristic, type: .withResponse)
     }
 
-    /// Replace the Orca agent summary shown on the device's home screen.
+    /// Replace the Orca agent summary shown on the device's Agents screen.
     public func writeSummary(_ data: Data) {
         guard let peripheral, let summaryCharacteristic else { return }
         peripheral.writeValue(data, for: summaryCharacteristic, type: .withResponse)
     }
 
-    /// Replace the plan usage shown on the device's home screen. A value over one packet is sent
+    /// Replace the plan usage shown on the device's Agents screen. A value over one packet is sent
     /// as a long write, which CoreBluetooth does on its own.
     public func writeUsage(_ data: Data) {
         guard let peripheral, let usageCharacteristic else { return }

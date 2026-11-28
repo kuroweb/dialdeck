@@ -4,10 +4,10 @@
 //   horizontal swipe   previous or next screen, as the dots at the bottom show
 //   vertical swipe     the screen's own pages or list
 //   knob               the screen's own value (page, volume, scroll, focus)
-//   tap / long press   act / secondary action (on Home a tap turns to the next page)
+//   tap / long press   act / secondary action (on Agents a tap turns to the next page)
 //
 // The screens sit in one row and the ends do not wrap, so the dots read like a ruler. The one
-// exception is a tap on Home's last page, which goes back to the first: a tap only moves forward.
+// exception is a tap on the last page of Agents, which goes back to the first: a tap only moves forward.
 #include "ui.h"
 
 #include <stdlib.h>
@@ -19,8 +19,8 @@
 #include "theme.h"
 #include "widgets.h"
 
-// On the touchpad only swipes that start within this distance of the left or right edge switch
-// screens; anywhere else the finger moves the pointer.
+// On the touchpad only swipes that start within this distance of a side edge switch screens;
+// anywhere else the finger moves the pointer.
 #define EDGE_BAND        52
 // Travel needed before a swipe counts.
 #define SWIPE_MIN        50
@@ -28,10 +28,10 @@
 #define TICK_MS          200
 
 static const screen_def_t *const s_defs[UI_SCREEN_COUNT] = {
-    [UI_SCREEN_DECK] = &deck_screen,
-    [UI_SCREEN_HOME] = &home_screen,
-    [UI_SCREEN_TOUCHPAD] = &touchpad_screen,
     [UI_SCREEN_SETTINGS] = &settings_screen,
+    [UI_SCREEN_AGENTS] = &agents_screen,
+    [UI_SCREEN_DECK] = &deck_screen,
+    [UI_SCREEN_TOUCHPAD] = &touchpad_screen,
 };
 
 static lv_obj_t *s_screens[UI_SCREEN_COUNT];
@@ -40,7 +40,9 @@ static lv_point_t s_nav_start;
 
 bool ui_is_side_swipe_start(lv_point_t p)
 {
-    return p.x < EDGE_BAND || p.x >= BOARD_LCD_H_RES - EDGE_BAND;
+    // An edge at the end of the row leads nowhere, so the touchpad keeps it for the pointer.
+    return (p.x < EDGE_BAND && s_active > 0) ||
+           (p.x >= BOARD_LCD_H_RES - EDGE_BAND && s_active < UI_SCREEN_COUNT - 1);
 }
 
 ui_screen_t ui_active(void)
@@ -155,7 +157,7 @@ void ui_create(void)
 
     lv_timer_create(tick, TICK_MS, NULL);
     status_bar_refresh();
-    show(UI_SCREEN_HOME, LV_SCREEN_LOAD_ANIM_NONE);
+    show(UI_SCREEN_AGENTS, LV_SCREEN_LOAD_ANIM_NONE);
 }
 
 void ui_knob(int detents)

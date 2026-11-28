@@ -5,7 +5,7 @@
 
 #include "battery.h"
 #include "ble_hid.h"
-#include "home_screen.h"
+#include "agents_screen.h"
 #include "summary.h"
 #include "theme.h"
 #include "ui.h"
@@ -78,10 +78,10 @@ void status_bar_refresh(void)
     lv_color_t agents_color;
     if (needs_you > 0 || working > 0) {
         const summary_state_t state = needs_you > 0 ? SUMMARY_NEEDS_YOU : SUMMARY_WORKING;
-        snprintf(agents, sizeof(agents), "%s%d", home_state_icon(state), needs_you > 0 ? needs_you : working);
-        agents_color = home_state_color(state);
+        snprintf(agents, sizeof(agents), "%s%d", agents_state_icon(state), needs_you > 0 ? needs_you : working);
+        agents_color = agents_state_color(state);
     } else {
-        snprintf(agents, sizeof(agents), "%s", home_state_icon(SUMMARY_IDLE));
+        snprintf(agents, sizeof(agents), "%s", agents_state_icon(SUMMARY_IDLE));
         agents_color = known ? theme_text_muted() : theme_button_dim();
     }
 

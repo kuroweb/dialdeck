@@ -1,8 +1,8 @@
-// The home screen: pages stacked top to bottom, turned by the knob, a vertical swipe or a tap, with
-// a column of page dots on the right. The first page sums up the Orca agents of every host the Mac
+// The Agents screen: pages stacked top to bottom, turned by the knob, a vertical swipe or a tap,
+// with a column of page dots on the right. The first page sums up the Orca agents of every host the Mac
 // app reads, by state; each following page shows one coding agent's plan usage. Both draw a gauge
 // open at the bottom, where the shell's screen dots sit.
-#include "home_screen.h"
+#include "agents_screen.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -56,7 +56,7 @@ typedef struct {
 
 static usage_page_t s_usage[USAGE_PROVIDERS];
 
-lv_color_t home_state_color(summary_state_t state)
+lv_color_t agents_state_color(summary_state_t state)
 {
     switch (state) {
     case SUMMARY_NEEDS_YOU: return theme_danger();
@@ -65,7 +65,7 @@ lv_color_t home_state_color(summary_state_t state)
     }
 }
 
-const char *home_state_icon(summary_state_t state)
+const char *agents_state_icon(summary_state_t state)
 {
     switch (state) {
     case SUMMARY_NEEDS_YOU: return LV_SYMBOL_WARNING;
@@ -127,7 +127,7 @@ static void summary_create(lv_obj_t *page)
     for (int i = 0; i < SUMMARY_STATES; i++) {
         // Segments draw only their indicator, placed by angle on top of the track.
         s_segments[i] = gauge_create(page, GAUGE_SIZE, false);
-        lv_obj_set_style_arc_color(s_segments[i], home_state_color(i), LV_PART_INDICATOR);
+        lv_obj_set_style_arc_color(s_segments[i], agents_state_color(i), LV_PART_INDICATOR);
         lv_obj_set_style_arc_rounded(s_segments[i], false, LV_PART_INDICATOR);
     }
 
@@ -137,7 +137,7 @@ static void summary_create(lv_obj_t *page)
 
     for (int i = 0; i < SUMMARY_STATES; i++) {
         const int x = (i - 1) * 92;
-        s_counts[i] = label(page, FONT_NUMBER, home_state_color(i));
+        s_counts[i] = label(page, FONT_NUMBER, agents_state_color(i));
         lv_obj_align(s_counts[i], LV_ALIGN_CENTER, x, RING_OFFSET_Y - 38);
         s_count_names[i] = label(page, THEME_FONT_BODY, theme_text_muted());
         lv_label_set_text(s_count_names[i], state_name(i));
@@ -197,7 +197,7 @@ static void refresh_summary(void)
         }
         lv_label_set_text(s_counts[i], text);
         // A zero is not worth the state's color.
-        lv_obj_set_style_text_color(s_counts[i], totals[i] > 0 ? home_state_color(i) : theme_button(), 0);
+        lv_obj_set_style_text_color(s_counts[i], totals[i] > 0 ? agents_state_color(i) : theme_button(), 0);
     }
     place_segments(totals, all);
 
@@ -355,7 +355,7 @@ static void on_usage_change(void)
 
 static void on_tap(lv_event_t *e);
 
-static void home_create(lv_obj_t *scr)
+static void agents_create(lv_obj_t *scr)
 {
     s_pages[0] = page_create(scr);
     summary_create(s_pages[0]);
@@ -380,7 +380,7 @@ static void home_create(lv_obj_t *scr)
 }
 
 // Stops at the first and the last page, like the dots.
-static void home_page(int delta)
+static void agents_page(int delta)
 {
     const int page = s_page + delta;
     if (page < 0 || page >= s_page_count) {
@@ -390,9 +390,9 @@ static void home_page(int delta)
     refresh_pages();
 }
 
-static void home_knob(int detents)
+static void agents_knob(int detents)
 {
-    home_page(detents > 0 ? 1 : -1);
+    agents_page(detents > 0 ? 1 : -1);
 }
 
 // A tap only moves forward, so on the last page it goes back to the first: the one place the pages
@@ -410,7 +410,7 @@ static void on_tap(lv_event_t *e)
 }
 
 // The values go stale without a write when the Mac app quits or the host disconnects.
-static void home_tick(void)
+static void agents_tick(void)
 {
     summary_t summary;
     usage_t usage;
@@ -423,9 +423,9 @@ static void home_tick(void)
     }
 }
 
-const screen_def_t home_screen = {
-    .create = home_create,
-    .knob = home_knob,
-    .tick = home_tick,
-    .page = home_page,
+const screen_def_t agents_screen = {
+    .create = agents_create,
+    .knob = agents_knob,
+    .tick = agents_tick,
+    .page = agents_page,
 };
