@@ -36,6 +36,31 @@ final class WireFormatTests: XCTestCase {
         XCTAssertNil(HostSummary.State(orcaState: nil))
     }
 
+    /// A `worktree ps --json` result shaped like Orca's, with every state Orca defines
+    /// (AGENT_STATUS_STATES: working, blocked, waiting, done) and some it does not.
+    func testWorktreePSCounts() throws {
+        let json = """
+        {"worktrees": [
+          {"hostId": "local", "agents": [
+            {"state": "blocked"}, {"state": "waiting"}, {"state": "waiting"},
+            {"state": "working", "children": [{"state": "blocked"}, {"state": "working"}]},
+            {"state": "done"}, {"state": "done"}, {"state": "done"}
+          ]},
+          {"agents": [{"state": "working"}, {"state": "exited"}, {"state": "idle"}, {}]},
+          {"hostId": "local", "agents": []},
+          {"hostId": "local"},
+          {"hostId": "runtime:5e2c", "agents": [{"state": "blocked"}, {"state": "working"}]}
+        ], "truncated": false}
+        """
+        let result = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        let counts = HostSummary.counts(fromWorktreePS: result)
+        XCTAssertEqual(counts[.needsYou], 3)
+        XCTAssertEqual(counts[.working], 2)
+        // "idle" is only how the text output words done; as a state it is unknown, like "exited".
+        XCTAssertEqual(counts[.idle], 3)
+        XCTAssertTrue(HostSummary.counts(fromWorktreePS: [:]).isEmpty)
+    }
+
     func testUsageEncodesWindows() {
         let now = Date(timeIntervalSince1970: 1_000_000)
         let windows = [

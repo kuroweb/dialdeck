@@ -181,25 +181,13 @@ public final class OrcaBridge: ObservableObject {
         }
     }
 
-    /// Count one host's agents by state. On this Mac, `--since` also lists the paired servers'
-    /// workspaces (`hostId` "runtime:<id>"); those are skipped, since each server is read on its own,
-    /// where its rows are "local".
     private nonisolated static func fetchCounts(environment: String?) throws -> [HostSummary.State: Int] {
         let scope = environment.map { ["--environment", $0] } ?? []
         let ps = try runCLI(["worktree", "ps", "--since", since, "--limit", "1000", "--json"] + scope)
         if ps["truncated"] as? Bool == true {
             NSLog("DialDeck: Orca listed only part of the workspaces of \(environment ?? localKey)")
         }
-        var counts: [HostSummary.State: Int] = [:]
-        for worktree in ps["worktrees"] as? [[String: Any]] ?? [] {
-            guard !((worktree["hostId"] as? String)?.hasPrefix("runtime:") ?? false) else { continue }
-            for agent in worktree["agents"] as? [[String: Any]] ?? [] {
-                if let state = HostSummary.State(orcaState: agent["state"] as? String) {
-                    counts[state, default: 0] += 1
-                }
-            }
-        }
-        return counts
+        return HostSummary.counts(fromWorktreePS: ps)
     }
 
     /// Run Orca with an argument vector; no shell is involved. The top-level JSON envelope is

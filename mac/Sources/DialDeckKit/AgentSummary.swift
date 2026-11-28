@@ -8,8 +8,9 @@ public struct HostSummary: Equatable, Identifiable, Sendable {
         case needsYou, working, idle
 
         /// Orca's agent states are working, blocked (a permission or trust prompt), waiting (a
-        /// question for the user) and done. `orca worktree ps` prints done as idle: the agent is
-        /// open at its prompt. Any other value is not counted.
+        /// question for the user) and done (AGENT_STATUS_STATES in Orca). `orca worktree ps` prints
+        /// done as idle: the agent is open at its prompt. Any other value is not counted, rather
+        /// than guessed into a state a newer Orca may not mean.
         init?(orcaState value: String?) {
             switch value {
             case "blocked", "waiting": self = .needsYou
@@ -34,6 +35,23 @@ public struct HostSummary: Equatable, Identifiable, Sendable {
     }
 
     public subscript(state: State) -> Int { counts[state, default: 0] }
+
+    /// Count one host's agents by state from the result of `orca worktree ps --json`, as its text
+    /// output lists them: the agents of each workspace, not their `children`. On this Mac, `--since`
+    /// also lists the paired servers' workspaces (`hostId` "runtime:<id>"); those are skipped, since
+    /// each server is read on its own, where its rows are "local".
+    static func counts(fromWorktreePS result: [String: Any]) -> [State: Int] {
+        var counts: [State: Int] = [:]
+        for worktree in result["worktrees"] as? [[String: Any]] ?? [] {
+            guard !((worktree["hostId"] as? String)?.hasPrefix("runtime:") ?? false) else { continue }
+            for agent in worktree["agents"] as? [[String: Any]] ?? [] {
+                if let state = State(orcaState: agent["state"] as? String) {
+                    counts[state, default: 0] += 1
+                }
+            }
+        }
+        return counts
+    }
 }
 
 /// Encoding of the summary for the device (see docs/config-protocol.md).
