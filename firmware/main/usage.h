@@ -38,8 +38,12 @@ void usage_init(void);
 // Replace the usage from the wire format. Returns false, changing nothing, if malformed.
 bool usage_replace(const uint8_t *data, size_t len);
 
-// Copy the current usage. Returns false before the Mac app has sent any.
+// Copy the current usage. Returns false, with no providers, before the Mac app has sent any, after
+// usage_forget(), and when the last value is older than CONFIG_SERVICE_FRESH_US.
 bool usage_get(usage_t *out);
+
+// Drop the usage, e.g. when the host disconnects. Does not run the change callback.
+void usage_forget(void);
 
 // Called after the usage changes, from the task that changed it.
 void usage_on_change(void (*callback)(void));

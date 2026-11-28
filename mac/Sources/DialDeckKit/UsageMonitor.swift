@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import SQLite3
 
@@ -74,7 +75,8 @@ public final class UsageMonitor: ObservableObject {
     private let link: DeviceLink
     private var timer: Timer?
     private var lastSent: Data?
-    private var linkReady = false
+    private var lastSentAt = Date.distantPast
+    private var linkObserver: AnyCancellable?
     // Per provider: the last values read, and when it may be asked again.
     private var cache: [UsageProvider: [UsageWindow]] = [:]
     private var nextFetch: [UsageProvider: Date] = [:]
@@ -86,6 +88,14 @@ public final class UsageMonitor: ObservableObject {
         self.link = link
         enabledProviders = Self.loadEnabledProviders()
         link.onUsageSourcesMask = { [weak self] in self?.applyEnabledMaskFromDevice($0) }
+        // The device forgets the usage when the link drops; send it as soon as it is back.
+        linkObserver = link.$state.receive(on: DispatchQueue.main).sink { [weak self] state in
+            MainActor.assumeIsolated {
+                guard let self, state == .ready else { return }
+                self.lastSent = nil
+                self.send()
+            }
+        }
     }
 
     public func state(of provider: UsageProvider) -> State {
@@ -134,20 +144,7 @@ public final class UsageMonitor: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.poll() }
         }
-        // Resend soon after the device reconnects: it forgets the usage when it restarts.
-        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.checkLink() }
-        }
         poll()
-    }
-
-    private func checkLink() {
-        let ready = link.state == .ready
-        defer { linkReady = ready }
-        if ready && !linkReady {
-            lastSent = nil
-            poll()
-        }
     }
 
     /// How often a provider is read when it answers normally.
@@ -202,15 +199,17 @@ public final class UsageMonitor: ObservableObject {
         guard link.state == .ready else { return }
         let unknown = [UsageWindow(label: "--", percent: nil, resetsAt: nil)]
         let data = Self.encode(shownProviders.map { ($0, cache[$0] ?? unknown) }, now: Date())
-        if data != lastSent {
+        // Unchanged values go again once a minute: the device drops values that stop coming.
+        if data != lastSent || Date().timeIntervalSince(lastSentAt) >= SummaryFeed.resendInterval {
             lastSent = data
+            lastSentAt = Date()
             link.writeUsage(data)
         }
     }
 
     /// [provider count] then per provider [name len][name][window count] and per window
     /// [label len][label][percent][reset minutes LE16].
-    static func encode(_ providers: [(UsageProvider, [UsageWindow])], now: Date) -> Data {
+    nonisolated static func encode(_ providers: [(UsageProvider, [UsageWindow])], now: Date) -> Data {
         var data = Data([UInt8(providers.count)])
         for (provider, windows) in providers {
             data.append(UInt8(provider.name.utf8.count))

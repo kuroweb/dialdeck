@@ -1,3 +1,4 @@
+import Combine
 import Darwin
 import Foundation
 
@@ -32,7 +33,9 @@ public final class OrcaBridge: ObservableObject {
     private let link: DeviceLink
     private var timer: Timer?
     private var lastSent: Data?
-    private var linkReady = false
+    private var lastSentAt = Date.distantPast
+    private var lastPoll = Date.distantPast
+    private var linkObserver: AnyCancellable?
     private var listingServers = false
     private var hostsByKey: [String: Host] = [localKey: Host(name: "This Mac")]
 
@@ -40,6 +43,14 @@ public final class OrcaBridge: ObservableObject {
         self.link = link
         // A refused write leaves the device on its old summary; send it again next poll.
         link.onSummaryWriteFailed = { [weak self] in self?.lastSent = nil }
+        // The device forgets the summary when the link drops; send it as soon as it is back.
+        linkObserver = link.$state.receive(on: DispatchQueue.main).sink { [weak self] state in
+            MainActor.assumeIsolated {
+                guard let self, state == .ready else { return }
+                self.lastSent = nil
+                self.poll()
+            }
+        }
     }
 
     public func start() {
@@ -50,13 +61,11 @@ public final class OrcaBridge: ObservableObject {
         poll()
     }
 
+    /// Every 5 seconds while the device is connected; with no device only the menu shows the
+    /// counts, so every 30 seconds.
     private func poll() {
-        // Resend after the device reconnects: it forgets the summary when it restarts.
-        let ready = link.state == .ready
-        if ready && !linkReady {
-            lastSent = nil
-        }
-        linkReady = ready
+        guard link.state == .ready || Date().timeIntervalSince(lastPoll) >= 30 else { return }
+        lastPoll = Date()
         pollHost(Self.localKey)
         listServers()
     }
@@ -134,9 +143,14 @@ public final class OrcaBridge: ObservableObject {
     private func send() {
         guard link.state == .ready else { return }
         let data = SummaryFeed.encode(hosts)
-        if data != lastSent {
-            lastSent = data
-            link.writeSummary(data)
+        let changed = data != lastSent
+        // Resend unchanged values once a minute too: the device drops values that stop coming,
+        // which is how it notices that this app has quit (protocol 9).
+        guard changed || Date().timeIntervalSince(lastSentAt) >= SummaryFeed.resendInterval else { return }
+        lastSent = data
+        lastSentAt = Date()
+        link.writeSummary(data)
+        if changed {
             let text = hosts.map { host in
                 host.reachable ? "\(host.name) \(host[.needsYou])/\(host[.working])/\(host[.idle])" : "\(host.name) offline"
             }
@@ -243,7 +257,7 @@ public final class OrcaBridge: ObservableObject {
 
         var errorDescription: String? {
             switch self {
-            case .commandFailed(let command): "Orca \(command) did not return a successful JSON result."
+            case .commandFailed(let command): "Orca did not answer `\(command)`. Is Orca running?"
             case .timedOut(let command): "Orca \(command) timed out after 10 seconds."
             }
         }

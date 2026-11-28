@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "ble_hid.h"
 #include "esp_lvgl_port.h"
 #include "font_ja.h"
 #include "ring.h"
@@ -29,6 +30,10 @@ static lv_obj_t *s_pages[PAGES];
 static lv_obj_t *s_pager;
 static int s_page;
 static int s_page_count = 1;
+// What the last refresh showed, so the tick redraws only when it changes.
+static bool s_summary_known;
+static bool s_usage_known;
+static bool s_connected;
 
 // Summary
 static lv_obj_t *s_segments[SUMMARY_STATES];
@@ -175,6 +180,8 @@ static void refresh_summary(void)
 {
     summary_t summary;
     const bool known = summary_get(&summary);
+    s_summary_known = known;
+    s_connected = ble_hid_state() == BLE_HID_STATE_CONNECTED;
     int totals[SUMMARY_STATES];
     int all = 0;
     char text[64];
@@ -213,7 +220,8 @@ static void refresh_summary(void)
         lv_label_set_text(s_host_rows[i], text);
     }
 
-    const char *note = !known ? "Waiting for\nthe DialDeck app"
+    const char *note = !s_connected ? "Not connected"
+                       : !known ? "Waiting for\nthe DialDeck app"
                        : summary.host_count == 1 && !summary.hosts[0].reachable ? "Orca is not answering"
                        : all == 0 && !several ? "No agents"
                        : "";
@@ -312,9 +320,7 @@ static void refresh_usage_page(usage_page_t *u, const usage_provider_t *provider
 static void refresh_pages(void)
 {
     usage_t usage;
-    if (!usage_get(&usage)) {
-        usage.count = 0;
-    }
+    s_usage_known = usage_get(&usage);
     for (int i = 0; i < usage.count; i++) {
         refresh_usage_page(&s_usage[i], &usage.providers[i]);
     }
@@ -381,8 +387,23 @@ static void home_knob(int detents)
     home_page(detents > 0 ? 1 : -1);
 }
 
+// The values go stale without a write when the Mac app quits or the host disconnects.
+static void home_tick(void)
+{
+    summary_t summary;
+    usage_t usage;
+    const bool connected = ble_hid_state() == BLE_HID_STATE_CONNECTED;
+    if (summary_get(&summary) != s_summary_known || connected != s_connected) {
+        refresh_summary();
+    }
+    if (usage_get(&usage) != s_usage_known) {
+        refresh_pages();
+    }
+}
+
 const screen_def_t home_screen = {
     .create = home_create,
     .knob = home_knob,
+    .tick = home_tick,
     .page = home_page,
 };

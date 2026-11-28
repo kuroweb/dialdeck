@@ -220,6 +220,9 @@ static int gap_event(struct ble_gap_event *event, void *arg)
     case BLE_GAP_EVENT_DISCONNECT:
         ESP_LOGI(TAG, "disconnect reason=%d", event->disconnect.reason);
         s_conn = BLE_HS_CONN_HANDLE_NONE;
+        // Not connected until advertising starts again; if it fails, say so rather than connected.
+        atomic_store(&s_state, BLE_HID_STATE_STARTING);
+        config_service_link_lost();
         advertise();
         break;
     case BLE_GAP_EVENT_ENC_CHANGE: {

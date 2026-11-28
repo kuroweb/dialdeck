@@ -23,7 +23,7 @@ public final class DeviceLink: NSObject, ObservableObject {
     static let usageUUID = CBUUID(string: "98D34632-2EB8-4022-BA87-4F253E72A24B")
     static let usageSourcesUUID = CBUUID(string: "98D34633-2EB8-4022-BA87-4F253E72A24B")
     static let hidServiceUUID = CBUUID(string: "1812")
-    static let supportedProtocol: UInt8 = 8
+    static let supportedProtocol: UInt8 = 9
 
     @Published public private(set) var state: State = .searching
     @Published public private(set) var slots: [DeckSlot] = []

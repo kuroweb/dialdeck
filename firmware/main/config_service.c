@@ -13,7 +13,7 @@
 
 static const char *TAG = "config_service";
 
-#define PROTOCOL_VERSION  8
+#define PROTOCOL_VERSION  9
 
 // 98d3462c-2eb8-4022-ba87-4f253e72a24b and characteristics sharing its base.
 // NimBLE takes 128-bit UUIDs least significant byte first.
@@ -200,4 +200,10 @@ bool config_service_notify_usage_sources(void)
     const uint8_t mask = usage_sources_mask();
     struct os_mbuf *om = ble_hs_mbuf_from_flat(&mask, 1);
     return om != NULL && ble_gatts_notify_custom(conn, s_usage_sources_handle, om) == 0;
+}
+
+void config_service_link_lost(void)
+{
+    summary_forget();
+    usage_forget();
 }

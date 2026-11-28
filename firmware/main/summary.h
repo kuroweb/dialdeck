@@ -35,8 +35,12 @@ void summary_init(void);
 // Replace the summary from the wire format. Returns false, changing nothing, if malformed.
 bool summary_replace(const uint8_t *data, size_t len);
 
-// Copy the current summary. Returns false before the Mac app has sent one.
+// Copy the current summary. Returns false, with an empty summary, before the Mac app has sent one,
+// after summary_forget(), and when the last one is older than CONFIG_SERVICE_FRESH_US.
 bool summary_get(summary_t *out);
+
+// Drop the summary, e.g. when the host disconnects. Does not run the change callback.
+void summary_forget(void);
 
 // Agents in `state` over every host.
 int summary_total(const summary_t *summary, summary_state_t state);

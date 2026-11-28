@@ -2,6 +2,8 @@
 
 #include <string.h>
 
+#include "config_service.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 
@@ -9,6 +11,7 @@
 
 static summary_t s_summary;
 static bool s_known;
+static int64_t s_updated_us;
 static SemaphoreHandle_t s_lock;
 static void (*s_on_change)(void);
 
@@ -49,6 +52,7 @@ bool summary_replace(const uint8_t *data, size_t len)
     xSemaphoreTake(s_lock, portMAX_DELAY);
     s_summary = parsed;
     s_known = true;
+    s_updated_us = esp_timer_get_time();
     xSemaphoreGive(s_lock);
     if (s_on_change) {
         s_on_change();
@@ -60,9 +64,21 @@ bool summary_get(summary_t *out)
 {
     xSemaphoreTake(s_lock, portMAX_DELAY);
     *out = s_summary;
-    const bool known = s_known;
+    // The Mac app resends at least every minute while it runs; older values are from an app that
+    // quit or hung.
+    const bool known = s_known && esp_timer_get_time() - s_updated_us < CONFIG_SERVICE_FRESH_US;
     xSemaphoreGive(s_lock);
+    if (!known) {
+        memset(out, 0, sizeof(*out));
+    }
     return known;
+}
+
+void summary_forget(void)
+{
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    s_known = false;
+    xSemaphoreGive(s_lock);
 }
 
 int summary_total(const summary_t *summary, summary_state_t state)

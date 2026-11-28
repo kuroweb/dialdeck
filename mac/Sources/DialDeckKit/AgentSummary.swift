@@ -36,6 +36,9 @@ public struct HostSummary: Equatable, Sendable {
 /// Encoding of the summary for the device (see docs/config-protocol.md).
 public enum SummaryFeed {
     public static let maxHosts = 4
+    /// The device treats values older than 150 seconds as gone, so unchanged values are written
+    /// again this often (protocol 9). Usage uses the same interval.
+    public static let resendInterval: TimeInterval = 50
     static let nameLength = 32   // including the device's NUL terminator
 
     /// [host count] then per host [flags][needs you][working][idle][name len][name]. Flags bit0 is
