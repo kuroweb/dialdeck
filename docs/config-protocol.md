@@ -68,7 +68,7 @@ Mac アプリが Orca の agent の一覧を丸ごと書き込む。一覧が変
 | 1 | 状態（0 blocked、1 done、2 working、3 idle、4 unknown）。この順に並べて送る |
 | 1 + n | Mac アプリが Orca の terminal を引く不透明な短い ID。先頭 1 バイトが長さ、最大 23 バイト |
 | 1 + n | タイトル（Orca の `taskTitle`、`displayName`、`conversationName`、`prompt`、`agentType` の順で最初にあるものの 1 行目）。UTF-8、最大 95 バイト |
-| 1 + n | blocked の agent が聞いていること（terminal の画面の最後の 4 行。チャットは待っているツールか最後の返答）。UTF-8、最大 159 バイト。blocked でなければ空 |
+| 1 + n | 詳細。paired server の agent は 1 行目に server の名前。続けて、blocked の agent が聞いていること（terminal の画面の最後の 4 行。チャットは待っているツールか最後の返答）。UTF-8、最大 159 バイト。どちらも無ければ空 |
 
 文字の途中で切らない。1 ページが 512 バイトを超えるときは、先に聞いていることを短くする。形式が崩れていれば `Value Not Allowed` で拒否し、前の一覧のまま変えない。
 
@@ -104,10 +104,10 @@ Mac アプリは接続時に読み、Agents の Usage sources と同期する。
 
 `[操作][ID の長さ][pane ID]`。操作は 1 Focus、2 Enter、3 Esc、4 上、5 下、6 次の使用量。
 
-- Focus: Orca で対象の terminal に切り替え、Orca を前面に出す
-- Enter / Esc / 上 / 下: 対象の terminal へ対応するキー入力を送る
+- Focus: この Mac の Orca で対象の agent のタブを開き、Orca を前面に出す。terminal、チャット、folder workspace、paired server の agent のどれにも効く
+- Enter / Esc / 上 / 下: 対象の terminal へ対応するキー入力を送る。paired server の terminal にも送る
 
-terminal を持たない Orca のチャットの agent では、どの操作も何もしない。
+terminal を持たない Orca のチャットの agent では、キー入力の操作は何もしない。
 - 次の使用量: Agents 画面の中央をタップしたときに送る。ID は空。Mac アプリは、usage_sources で有効な agent だけを Off → Claude → Codex → Cursor の順で 1 つ進め、usage を書き込み直す
 
 ## 版の履歴

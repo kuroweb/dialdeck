@@ -22,6 +22,11 @@ struct AgentsSettingsView: View {
                             .foregroundStyle(.orange)
                     }
                 }
+                ForEach(orca.unreachableServers, id: \.self) { server in
+                    Label("\(server) did not answer. Its agents are left out until it does.",
+                          systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                }
             }
 
             Section {

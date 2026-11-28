@@ -118,7 +118,7 @@ cp -R mac/dist/DialDeck.app /Applications/
 
 設定ウィンドウやメニューに `Not connected` と出たままなら、ファームの GATT サービスが変わって Mac が古い構成を覚えている可能性がある。システム設定 → Bluetooth で DialDeck を削除し、ペアリングし直す。
 
-Agents 画面に agent を出すには Orca を起動する。CLI が見つからない場合は、Settings → General → Orca CLI で登録する。DialDeck は同じ Mac の Orca セッションを表示する。Orca のチャットで動く agent はターミナルを持たないので、一覧には出るが、デバイスからのフォーカスとキー送信は効かない。
+Agents 画面に agent を出すには Orca を起動する。CLI が見つからない場合は、Settings → General → Orca CLI で登録する。DialDeck は同じ Mac の Orca と、Orca に保存した paired server（`orca environment list`）の agent を表示する。paired server の agent は、詳細画面の 1 行目に server の名前が出る。Orca のチャットで動く agent はターミナルを持たないので、フォーカスは効くが、Enter などのキー送信は効かない。
 
 Mac に `Unsupported firmware protocol` と出た場合は、ファームとアプリの版が合っていない。両方を同じコミットのものにする。
 

@@ -29,7 +29,7 @@ flowchart LR
 
 1. BLE HID。デバイスがキーボード、マウス、メディアキーになる。接続を持っているのは macOS で、アプリは HID を喋らない。ファームは `firmware/main/ble_hid.c`。
 2. BLE の独自 GATT。アプリが、ボタンの割り当て、タッチパッドと明るさ、Orca の agent の一覧を読み書きする。バイト列は [config-protocol.md](config-protocol.md)。ファームは `firmware/main/config_service.c`、Mac は `mac/Sources/DialDeckKit/DeviceLink.swift`。
-3. Orca との連携。Mac アプリが Orca CLI で agent の一覧を 5 秒ごとに取得し、操作を渡す。デバイスは GATT の action で「この agent をフォーカスして」などと頼む。
+3. Orca との連携。Mac アプリが Orca CLI で、この Mac と保存済みの paired server の agent の一覧を 5 秒ごとに取得し、操作を渡す。ホストごとに別々に取得するので、応答しない server があっても他の一覧は止まらない。デバイスは GATT の action で「この agent をフォーカスして」などと頼む。
 
 アプリは Bluetooth をスキャンしない。ペアリング済みで、macOS が HID として接続している DialDeck を使う。
 
