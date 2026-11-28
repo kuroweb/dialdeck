@@ -4,9 +4,10 @@
 //   horizontal swipe   previous or next screen, as the dots at the bottom show
 //   vertical swipe     the screen's own pages or list
 //   knob               the screen's own value (page, volume, scroll, focus)
-//   tap / long press   act / secondary action
+//   tap / long press   act / secondary action (on Home a tap turns to the next page)
 //
-// The screens sit in one row and the ends do not wrap, so the dots read like a ruler.
+// The screens sit in one row and the ends do not wrap, so the dots read like a ruler. The one
+// exception is a tap on Home's last page, which goes back to the first: a tap only moves forward.
 #include "ui.h"
 
 #include <stdlib.h>

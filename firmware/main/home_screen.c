@@ -1,5 +1,5 @@
-// The home screen: pages stacked top to bottom, turned by the knob or a vertical swipe, with a
-// column of page dots on the right. The first page sums up the Orca agents of every host the Mac
+// The home screen: pages stacked top to bottom, turned by the knob, a vertical swipe or a tap, with
+// a column of page dots on the right. The first page sums up the Orca agents of every host the Mac
 // app reads, by state; each following page shows one coding agent's plan usage. Both draw a gauge
 // open at the bottom, where the shell's screen dots sit.
 #include "home_screen.h"
@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "ble_hid.h"
+#include "board.h"
 #include "esp_lvgl_port.h"
 #include "font_ja.h"
 #include "ring.h"
@@ -25,6 +26,7 @@
 #define HOST_ROWS      3
 #define FONT_NUMBER    (&lv_font_montserrat_40)
 #define PAGER_X        (-6)  // from the right edge, between the gauge and the rim
+#define TAP_EDGE       36    // the status bar and the screen dots: a tap there does nothing
 
 static lv_obj_t *s_pages[PAGES];
 static lv_obj_t *s_pager;
@@ -351,6 +353,8 @@ static void on_usage_change(void)
     lvgl_port_unlock();
 }
 
+static void on_tap(lv_event_t *e);
+
 static void home_create(lv_obj_t *scr)
 {
     s_pages[0] = page_create(scr);
@@ -369,6 +373,10 @@ static void home_create(lv_obj_t *scr)
     refresh_pages();
     summary_on_change(on_summary_change);
     usage_on_change(on_usage_change);
+
+    // The pages are not clickable, so a tap anywhere lands on the screen. A swipe resets the
+    // pointer (ui.c), so it never ends as a tap.
+    lv_obj_add_event_cb(scr, on_tap, LV_EVENT_SHORT_CLICKED, NULL);
 }
 
 // Stops at the first and the last page, like the dots.
@@ -385,6 +393,20 @@ static void home_page(int delta)
 static void home_knob(int detents)
 {
     home_page(detents > 0 ? 1 : -1);
+}
+
+// A tap only moves forward, so on the last page it goes back to the first: the one place the pages
+// wrap.
+static void on_tap(lv_event_t *e)
+{
+    LV_UNUSED(e);
+    lv_point_t p;
+    lv_indev_get_point(lv_indev_active(), &p);
+    if (p.y < TAP_EDGE || p.y >= BOARD_LCD_V_RES - TAP_EDGE) {
+        return;
+    }
+    s_page = s_page + 1 < s_page_count ? s_page + 1 : 0;
+    refresh_pages();
 }
 
 // The values go stale without a write when the Mac app quits or the host disconnects.
