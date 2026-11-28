@@ -16,7 +16,7 @@ struct AgentsSettingsView: View {
                     Text("Looking for Orca…")
                         .foregroundStyle(.secondary)
                 case .running, .unavailable:
-                    ForEach(orca.hosts, id: \.name) { host in
+                    ForEach(orca.hosts) { host in
                         LabeledContent(host.name) {
                             if host.reachable {
                                 Text(counts(host)).monospacedDigit()

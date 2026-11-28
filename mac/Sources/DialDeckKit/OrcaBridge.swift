@@ -132,10 +132,9 @@ public final class OrcaBridge: ObservableObject {
         }
         // A server not read yet is left out rather than shown as not answering.
         let servers = hostsByKey.filter { $0.key != Self.localKey && $0.value.loaded }
-            .map(\.value)
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        hosts = ([local].compactMap { $0 } + servers).map {
-            HostSummary(name: $0.name, reachable: $0.failure == nil, counts: $0.counts)
+            .sorted { $0.value.name.localizedStandardCompare($1.value.name) == .orderedAscending }
+        hosts = ([local.map { (key: Self.localKey, value: $0) }].compactMap { $0 } + servers).map {
+            HostSummary(id: $0.key, name: $0.value.name, reachable: $0.value.failure == nil, counts: $0.value.counts)
         }
         send()
     }

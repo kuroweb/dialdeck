@@ -2,7 +2,7 @@ import Foundation
 
 /// How many Orca agents one host has in each state. Mirrors summary_host_t in
 /// firmware/main/summary.h.
-public struct HostSummary: Equatable, Sendable {
+public struct HostSummary: Equatable, Identifiable, Sendable {
     /// Wire order of the counts; what needs the user comes first.
     public enum State: Int, CaseIterable, Sendable {
         case needsYou, working, idle
@@ -20,11 +20,14 @@ public struct HostSummary: Equatable, Sendable {
         }
     }
 
+    /// "local" for this Mac, else the Orca environment id. Names can repeat; ids do not.
+    public var id: String
     public var name: String
     public var reachable: Bool
     public var counts: [State: Int]
 
-    public init(name: String, reachable: Bool, counts: [State: Int] = [:]) {
+    public init(id: String, name: String, reachable: Bool, counts: [State: Int] = [:]) {
+        self.id = id
         self.name = name
         self.reachable = reachable
         self.counts = counts

@@ -5,8 +5,8 @@ import XCTest
 final class WireFormatTests: XCTestCase {
     func testSummaryEncodesHostsInOrder() {
         let hosts = [
-            HostSummary(name: "This Mac", reachable: true, counts: [.needsYou: 1, .working: 2, .idle: 3]),
-            HostSummary(name: "Server", reachable: false),
+            HostSummary(id: "local", name: "This Mac", reachable: true, counts: [.needsYou: 1, .working: 2, .idle: 3]),
+            HostSummary(id: "server", name: "Server", reachable: false),
         ]
         var expected = Data([2, 1, 1, 2, 3, 8])
         expected.append(contentsOf: "This Mac".utf8)
@@ -17,7 +17,7 @@ final class WireFormatTests: XCTestCase {
 
     func testSummaryCapsHostsCountsAndNames() {
         let long = String(repeating: "あ", count: 20)   // 60 bytes
-        let hosts = (0..<6).map { _ in HostSummary(name: long, reachable: true, counts: [.working: 300]) }
+        let hosts = (0..<6).map { HostSummary(id: "\($0)", name: long, reachable: true, counts: [.working: 300]) }
         let data = SummaryFeed.encode(hosts)
         XCTAssertEqual(data[0], UInt8(SummaryFeed.maxHosts))
         XCTAssertEqual(data[2], 0)
