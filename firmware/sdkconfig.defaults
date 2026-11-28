@@ -17,8 +17,8 @@ CONFIG_FREERTOS_IDLE_TIME_BEFORE_SLEEP=3
 # HID init parses the report map on the main task.
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 
-# Console over the built-in USB Serial/JTAG. It stops for good once the chip enters Light Sleep, so
-# battery.c keeps the chip awake on external power (see hardware-notes).
+# Console over the built-in USB Serial/JTAG. Its PHY needs the PLL, which Light Sleep and DFS turn
+# off once the host's frames stop, so battery.c keeps the PLL on external power (see hardware-notes).
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 
 # LVGL

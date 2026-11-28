@@ -125,6 +125,8 @@ static void input_task(void *arg)
 
 void app_main(void)
 {
+    // First, so the USB port has the PLL while the host enumerates it after a reset.
+    battery_init();
     nvs_init();
     settings_load();
     deck_config_load();
@@ -138,7 +140,6 @@ void app_main(void)
     display_set_sleep_timeout(settings_sleep_timeout());
     knob_init();
     display_low_power_init();
-    battery_init();
     ble_hid_init();
 
     lvgl_port_lock(0);

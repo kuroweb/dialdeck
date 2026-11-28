@@ -51,7 +51,7 @@ ESP-IDF v6.1。アプリは `firmware/main`。画面は `screen_def_t`（`screen
 | `agents_screen.c` | Agents 画面（起動時）。ノブ、縦スワイプ、タップでページを送り（最後の次は最初）、右端の縦の点で位置を示す。1 ページ目は agent の状態別の件数、2 ページ目以降は agent ごとの使用量 |
 | `summary.c` | Mac から受け取った、ホストごとの agent の状態別の件数 |
 | `usage.c` | Mac から受け取った、有効な agent のプランの使用量 |
-| `battery.c` | 電池残量と、低残量（10% 以下）の判定。外部から給電中は自動 Light Sleep を止める |
+| `battery.c` | 電池残量と、低残量（10% 以下）の判定。外部から給電中は CPU を最大周波数に保ち、USB を動かし続ける（Light Sleep にも入らない） |
 | `board.h` | ピン |
 | `fonts/` | 日本語フォント。`font_ja_16.c` は `firmware/tools/make-font.sh` の生成物 |
 

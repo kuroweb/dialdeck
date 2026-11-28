@@ -2,8 +2,8 @@
 
 #include <stdbool.h>
 
-// Start sampling the battery voltage in the background. Automatic Light Sleep is held off while
-// the device runs on external power.
+// Start sampling the battery voltage in the background. While the device runs on external power
+// the CPU stays at full speed, out of automatic Light Sleep, so the USB port keeps working.
 void battery_init(void);
 
 // True while USB or a charger powers the device, which also charges the battery.

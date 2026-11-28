@@ -40,9 +40,12 @@ static adc_oneshot_unit_handle_t s_adc;
 static adc_cali_handle_t s_cali;
 static adc_channel_t s_channel;
 static atomic_bool s_charging;
-// Held while on external power. The USB Serial/JTAG port stops for good once the chip enters
-// Light Sleep, and ESP-IDF's own guard (CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION) was seen to let go of a
-// connected port while the panel slept. On USB or a charger there is no battery to save.
+// Held while on external power, where there is no battery to save. It keeps the CPU on the PLL,
+// which also keeps the chip out of Light Sleep. The USB Serial/JTAG PHY runs from that PLL, and
+// ESP-IDF stops counting the port as a PLL user as soon as the host's frames stop (Light Sleep, an
+// unplugged cable); from then on the PLL goes off whenever the CPU drops to the crystal, and the
+// host can no longer enumerate the port. Holding the PLL brings the port back when USB is plugged
+// in after the device slept on its battery.
 static esp_pm_lock_handle_t s_external_power_lock;
 static atomic_int s_percent = -1;
 static atomic_int s_voltage_mv = -1;
@@ -133,8 +136,8 @@ void battery_init(void)
     };
     ESP_ERROR_CHECK(adc_cali_create_scheme_curve_fitting(&cali_cfg, &s_cali));
 
-    // Stay out of Light Sleep until the first reading says the device runs on its battery.
-    ESP_ERROR_CHECK(esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "external_power", &s_external_power_lock));
+    // Hold the PLL until the first reading says the device runs on its battery.
+    ESP_ERROR_CHECK(esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "external_power", &s_external_power_lock));
     ESP_ERROR_CHECK(esp_pm_lock_acquire(s_external_power_lock));
 
     xTaskCreate(battery_task, "battery", 3072, NULL, 2, NULL);
