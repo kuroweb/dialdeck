@@ -48,6 +48,7 @@ static void input_task(void *arg)
     int battery = -1;      // last battery level reported to the host
     while (1) {
         display_idle_check();
+        ble_hid_set_idle(display_is_sleeping());
 
         if (battery_percent() >= 0 && battery_percent() != battery) {
             battery = battery_percent();

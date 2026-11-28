@@ -118,7 +118,62 @@ static uint16_t s_conn = BLE_HS_CONN_HANDLE_NONE;
 static int s_pairing_slot = -1;   // slot waiting for a new host, or -1
 static bool s_pairing_addr_set;   // random address for this pairing session chosen
 
+// While the panel sleeps nothing on the device needs the host's writes quickly, so the device asks
+// to skip connection events it has nothing to send in (peripheral latency); input still goes out at
+// the next event. Within Apple's accessory guidelines: interval 15-30 ms, 16 skipped events
+// (30 ms x 17 = 510 ms, under 2 s) and a 5 s supervision timeout (over three times that).
+#define IDLE_ITVL_MIN      12    // 1.25 ms units
+#define IDLE_ITVL_MAX      24
+#define IDLE_LATENCY       16
+#define IDLE_TIMEOUT       500   // 10 ms units
+static bool s_idle;
+static struct ble_gap_upd_params s_awake_params;   // what the host chose, asked for again on wake
+static bool s_awake_params_known;
+static bool s_update_pending;                      // our request; its CONN_UPDATE is not the host's
+
 static int gap_event(struct ble_gap_event *event, void *arg);
+
+// Remember the parameters the host set on its own, to go back to them when the panel wakes.
+// Call with s_lock held.
+static void note_host_params(uint16_t conn)
+{
+    struct ble_gap_conn_desc desc;
+    if (ble_gap_conn_find(conn, &desc) != 0) {
+        return;
+    }
+    ESP_LOGI(TAG, "link interval %d.%02d ms, latency %d, timeout %d ms", desc.conn_itvl * 125 / 100,
+             desc.conn_itvl * 125 % 100, desc.conn_latency, desc.supervision_timeout * 10);
+    if (s_idle || s_update_pending) {
+        return;
+    }
+    s_awake_params = (struct ble_gap_upd_params){
+        .itvl_min = desc.conn_itvl,
+        .itvl_max = desc.conn_itvl,
+        .latency = desc.conn_latency,
+        .supervision_timeout = desc.supervision_timeout,
+    };
+    s_awake_params_known = true;
+}
+
+// Ask the host for the parameters that suit the panel's state. Call with s_lock held.
+static void request_params(void)
+{
+    if (atomic_load(&s_state) != BLE_HID_STATE_CONNECTED || !s_awake_params_known) {
+        return;
+    }
+    const struct ble_gap_upd_params idle = {
+        .itvl_min = IDLE_ITVL_MIN,
+        .itvl_max = IDLE_ITVL_MAX,
+        .latency = IDLE_LATENCY,
+        .supervision_timeout = IDLE_TIMEOUT,
+    };
+    const int rc = ble_gap_update_params(s_conn, s_idle ? &idle : &s_awake_params);
+    if (rc != 0) {
+        ESP_LOGW(TAG, "update_params failed: %d", rc);
+        return;
+    }
+    s_update_pending = true;
+}
 
 // Advertise for the active slot. A filled slot accepts only its host (allow-list on the identity
 // address; a host using a private address is resolved with the IRK it gave when bonding) and is
@@ -223,6 +278,8 @@ static int gap_event(struct ble_gap_event *event, void *arg)
     case BLE_GAP_EVENT_DISCONNECT:
         ESP_LOGI(TAG, "disconnect reason=%d", event->disconnect.reason);
         s_conn = BLE_HS_CONN_HANDLE_NONE;
+        s_awake_params_known = false;
+        s_update_pending = false;
         // Not connected until advertising starts again; if it fails, say so rather than connected.
         atomic_store(&s_state, BLE_HID_STATE_STARTING);
         config_service_link_lost();
@@ -251,6 +308,23 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             s_pairing_addr_set = false;
         }
         atomic_store(&s_state, BLE_HID_STATE_CONNECTED);
+        note_host_params(s_conn);
+        if (s_idle) {
+            request_params();
+        }
+        break;
+    }
+    case BLE_GAP_EVENT_CONN_UPDATE: {
+        const bool ours = s_update_pending;
+        s_update_pending = false;
+        if (event->conn_update.status != 0) {
+            ESP_LOGW(TAG, "link update status=%d", event->conn_update.status);
+        } else if (!ours) {
+            note_host_params(event->conn_update.conn_handle);
+        } else if (ble_gap_conn_find(event->conn_update.conn_handle, &desc) == 0) {
+            ESP_LOGI(TAG, "link %s: interval %d.%02d ms, latency %d", s_idle ? "idle" : "awake",
+                     desc.conn_itvl * 125 / 100, desc.conn_itvl * 125 % 100, desc.conn_latency);
+        }
         break;
     }
     case BLE_GAP_EVENT_REPEAT_PAIRING:
@@ -380,6 +454,16 @@ void ble_hid_pair_host(int slot)
     s_pairing_slot = slot;
     s_pairing_addr_set = false;
     restart_link();
+    xSemaphoreGiveRecursive(s_lock);
+}
+
+void ble_hid_set_idle(bool idle)
+{
+    xSemaphoreTakeRecursive(s_lock, portMAX_DELAY);
+    if (idle != s_idle) {
+        s_idle = idle;
+        request_params();
+    }
     xSemaphoreGiveRecursive(s_lock);
 }
 
