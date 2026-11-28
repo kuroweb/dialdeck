@@ -77,16 +77,34 @@ struct MenuContent: View {
 
 /// The menu bar icon, with the number of agents waiting for the user when there are any, so a
 /// glance at the menu bar says the same as the device's status bar.
+///
+/// It is the one view that exists from launch, so it also opens the settings window, once, when the
+/// app starts without the setup done (SetupSteps).
 struct MenuBarLabel: View {
+    @ObservedObject var link: DeviceLink
     @ObservedObject var orca: OrcaBridge
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         let needsYou = orca.hosts.filter(\.reachable).reduce(0) { $0 + $1[.needsYou] }
-        if needsYou > 0 {
-            Image(systemName: "dial.medium.fill")
-            Text("\(needsYou)")
-        } else {
-            Image(systemName: "dial.medium")
+        Group {
+            if needsYou > 0 {
+                Image(systemName: "dial.medium.fill")
+                Text("\(needsYou)")
+            } else {
+                Image(systemName: "dial.medium")
+            }
         }
+        .task { await openSetupGuideIfNeeded() }
+    }
+
+    private func openSetupGuideIfNeeded() async {
+        guard !UserDefaults.standard.bool(forKey: SetupSteps.openedKey) else { return }
+        // Give the link and Orca a moment: a set-up Mac connects within a few seconds.
+        try? await Task.sleep(for: .seconds(8))
+        guard !SetupSteps(link: link, orca: orca).allDone else { return }
+        UserDefaults.standard.set(true, forKey: SetupSteps.openedKey)
+        NSApp.activate(ignoringOtherApps: true)
+        openSettings()
     }
 }

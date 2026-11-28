@@ -24,7 +24,7 @@ struct DialDeckApp: App {
         MenuBarExtra {
             MenuContent(link: link, orca: orca, usage: usage)
         } label: {
-            MenuBarLabel(orca: orca)
+            MenuBarLabel(link: link, orca: orca)
         }
         Settings {
             RootView(link: link, orca: orca, usage: usage)

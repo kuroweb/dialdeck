@@ -10,6 +10,8 @@ struct AgentsSettingsView: View {
 
     var body: some View {
         Form {
+            SetupGuideSection(link: link, orca: orca)
+
             Section {
                 switch orca.state {
                 case .starting:
