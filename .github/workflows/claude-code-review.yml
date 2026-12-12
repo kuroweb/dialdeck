@@ -43,5 +43,5 @@ jobs:
           prompt: |
             gh-pr-review-ci --pr ${{ github.event.pull_request.number || github.event.issue.number }}
           claude_args: |
-            --model sonnet
+            --model opus
             --allowedTools "Read,Grep,Glob,Skill(gh-pr-review-ci),Skill(code-reviewing),Bash(gh repo view:*),Bash(gh pr view:*),Bash(gh pr diff:*),mcp__github_inline_comment__create_inline_comment"
