@@ -6,7 +6,7 @@ on:
 
 concurrency:
   # 無関係なコメントの run が実行中のレビューを止めないよう、レビュー以外は run_id で別グループにする。
-  group: claude-code-review-${{ startsWith(github.event.comment.body, '@claude review') && github.event.issue.number || github.run_id }}
+  group: claude-code-review-${{ github.actor == 'kuroweb' && startsWith(github.event.comment.body, '@claude review') && github.event.issue.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
